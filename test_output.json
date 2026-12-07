@@ -1,0 +1,330 @@
+{
+  "status": "success",
+  "log": {
+    "document_id": "1790603572032",
+    "extraction_status": "Success",
+    "repair_attempts": 0,
+    "errors": [],
+    "warnings": [],
+    "final_schema": {
+      "document_data": {
+        "student": [
+          {
+            "student_id": 1,
+            "first_name": "John",
+            "last_name": "Doe"
+          }
+        ],
+        "course": [
+          {
+            "course_id": 1,
+            "course_code": "MATH 101",
+            "course_name": "Math 101"
+          }
+        ],
+        "enrollment": [
+          {
+            "enrollment_id": 1,
+            "student_id": 1,
+            "course_id": 1
+          }
+        ]
+      },
+      "proposed_schema": {
+        "tables": [
+          {
+            "name": "student",
+            "columns": [
+              {
+                "name": "student_id",
+                "type": "INT"
+              },
+              {
+                "name": "first_name",
+                "type": "VARCHAR(50)"
+              },
+              {
+                "name": "last_name",
+                "type": "VARCHAR(50)"
+              }
+            ]
+          },
+          {
+            "name": "course",
+            "columns": [
+              {
+                "name": "course_id",
+                "type": "INT"
+              },
+              {
+                "name": "course_code",
+                "type": "VARCHAR(50)"
+              },
+              {
+                "name": "course_name",
+                "type": "VARCHAR(50)"
+              }
+            ]
+          },
+          {
+            "name": "enrollment",
+            "columns": [
+              {
+                "name": "enrollment_id",
+                "type": "INT"
+              },
+              {
+                "name": "student_id",
+                "type": "INT"
+              },
+              {
+                "name": "course_id",
+                "type": "INT"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "validation_status": "PASSED",
+    "can_generate_sql": true,
+    "can_insert_database": true,
+    "sql_generation_status": "Success",
+    "database_insertion_status": "Success",
+    "relationships": [
+      {
+        "from_table": "enrollment",
+        "from_column": "student_id",
+        "to_table": "student",
+        "to_column": "id",
+        "cardinality": "many-to-one"
+      },
+      {
+        "from_table": "enrollment",
+        "from_column": "course_id",
+        "to_table": "course",
+        "to_column": "id",
+        "cardinality": "many-to-one"
+      }
+    ],
+    "profiler_results": {
+      "profiles": {
+        "student": {
+          "student_id": {
+            "column": "student_id",
+            "sample_values": [
+              "1"
+            ],
+            "total_count": 1,
+            "null_count": 0,
+            "unique_count": 1,
+            "unique_percentage": 100,
+            "detected_pattern": "academic_year",
+            "candidate_type": "INT",
+            "confidence": 0.95,
+            "reason": "Academic year detected (normalizing to INT)"
+          },
+          "first_name": {
+            "column": "first_name",
+            "sample_values": [
+              "John"
+            ],
+            "total_count": 1,
+            "null_count": 0,
+            "unique_count": 1,
+            "unique_percentage": 100,
+            "detected_pattern": "text",
+            "candidate_type": "VARCHAR(50)",
+            "confidence": 0.9,
+            "reason": "Standard textual values detected"
+          },
+          "last_name": {
+            "column": "last_name",
+            "sample_values": [
+              "Doe"
+            ],
+            "total_count": 1,
+            "null_count": 0,
+            "unique_count": 1,
+            "unique_percentage": 100,
+            "detected_pattern": "text",
+            "candidate_type": "VARCHAR(50)",
+            "confidence": 0.9,
+            "reason": "Standard textual values detected"
+          }
+        },
+        "course": {
+          "course_id": {
+            "column": "course_id",
+            "sample_values": [
+              "1"
+            ],
+            "total_count": 1,
+            "null_count": 0,
+            "unique_count": 1,
+            "unique_percentage": 100,
+            "detected_pattern": "academic_year",
+            "candidate_type": "INT",
+            "confidence": 0.95,
+            "reason": "Academic year detected (normalizing to INT)"
+          },
+          "course_code": {
+            "column": "course_code",
+            "sample_values": [
+              "MATH 101"
+            ],
+            "total_count": 1,
+            "null_count": 0,
+            "unique_count": 1,
+            "unique_percentage": 100,
+            "detected_pattern": "textual_identifier",
+            "candidate_type": "VARCHAR(50)",
+            "confidence": 0.95,
+            "reason": "Values contain textual prefix and numeric suffix"
+          },
+          "course_name": {
+            "column": "course_name",
+            "sample_values": [
+              "Math 101"
+            ],
+            "total_count": 1,
+            "null_count": 0,
+            "unique_count": 1,
+            "unique_percentage": 100,
+            "detected_pattern": "textual_identifier",
+            "candidate_type": "VARCHAR(50)",
+            "confidence": 0.95,
+            "reason": "Values contain textual prefix and numeric suffix"
+          }
+        },
+        "enrollment": {
+          "enrollment_id": {
+            "column": "enrollment_id",
+            "sample_values": [
+              "1"
+            ],
+            "total_count": 1,
+            "null_count": 0,
+            "unique_count": 1,
+            "unique_percentage": 100,
+            "detected_pattern": "academic_year",
+            "candidate_type": "INT",
+            "confidence": 0.95,
+            "reason": "Academic year detected (normalizing to INT)"
+          },
+          "student_id": {
+            "column": "student_id",
+            "sample_values": [
+              "1"
+            ],
+            "total_count": 1,
+            "null_count": 0,
+            "unique_count": 1,
+            "unique_percentage": 100,
+            "detected_pattern": "academic_year",
+            "candidate_type": "INT",
+            "confidence": 0.95,
+            "reason": "Academic year detected (normalizing to INT)"
+          },
+          "course_id": {
+            "column": "course_id",
+            "sample_values": [
+              "1"
+            ],
+            "total_count": 1,
+            "null_count": 0,
+            "unique_count": 1,
+            "unique_percentage": 100,
+            "detected_pattern": "academic_year",
+            "candidate_type": "INT",
+            "confidence": 0.95,
+            "reason": "Academic year detected (normalizing to INT)"
+          }
+        }
+      }
+    }
+  },
+  "document_data": {
+    "student": [
+      {
+        "student_id": 1,
+        "first_name": "John",
+        "last_name": "Doe"
+      }
+    ],
+    "course": [
+      {
+        "course_id": 1,
+        "course_code": "MATH 101",
+        "course_name": "Math 101"
+      }
+    ],
+    "enrollment": [
+      {
+        "enrollment_id": 1,
+        "student_id": 1,
+        "course_id": 1
+      }
+    ]
+  },
+  "proposed_schema": {
+    "tables": [
+      {
+        "name": "student",
+        "columns": [
+          {
+            "name": "student_id",
+            "type": "INT"
+          },
+          {
+            "name": "first_name",
+            "type": "VARCHAR(50)"
+          },
+          {
+            "name": "last_name",
+            "type": "VARCHAR(50)"
+          }
+        ]
+      },
+      {
+        "name": "course",
+        "columns": [
+          {
+            "name": "course_id",
+            "type": "INT"
+          },
+          {
+            "name": "course_code",
+            "type": "VARCHAR(50)"
+          },
+          {
+            "name": "course_name",
+            "type": "VARCHAR(50)"
+          }
+        ]
+      },
+      {
+        "name": "enrollment",
+        "columns": [
+          {
+            "name": "enrollment_id",
+            "type": "INT"
+          },
+          {
+            "name": "student_id",
+            "type": "INT"
+          },
+          {
+            "name": "course_id",
+            "type": "INT"
+          }
+        ]
+      }
+    ]
+  },
+  "finalSQL": "CREATE TABLE IF NOT EXISTS \"student\" (\n  \"student_id\" INTEGER PRIMARY KEY,\n  \"first_name\" VARCHAR(50),\n  \"last_name\" VARCHAR(50)\n);\n\nCREATE TABLE IF NOT EXISTS \"course\" (\n  \"course_id\" INTEGER PRIMARY KEY,\n  \"course_code\" VARCHAR(50),\n  \"course_name\" VARCHAR(50)\n);\n\nCREATE TABLE IF NOT EXISTS \"enrollment\" (\n  \"enrollment_id\" INTEGER PRIMARY KEY,\n  \"student_id\" INT,\n  \"course_id\" INT,\n  FOREIGN KEY(\"student_id\") REFERENCES \"student\"(\"student_id\"),\n  FOREIGN KEY(\"course_id\") REFERENCES \"course\"(\"course_id\")\n);\n\nINSERT INTO \"student\" (\"student_id\", \"first_name\", \"last_name\") VALUES (1, 'John', 'Doe');\n\nINSERT INTO \"course\" (\"course_id\", \"course_code\", \"course_name\") VALUES (1, 'MATH 101', 'Math 101');\n\nINSERT INTO \"enrollment\" (\"enrollment_id\", \"student_id\", \"course_id\") VALUES (1, 1, 1);",
+  "dbResult": {
+    "success": true,
+    "message": "Database populated successfully in-memory."
+  }
+}

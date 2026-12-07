@@ -1,0 +1,5 @@
+{
+  "status": "validation_failed",
+  "error": "ENOENT: no such file or directory, open 'H:\\database_project\\server\\test_input.json'",
+  "stack": "Error: ENOENT: no such file or directory, open 'H:\\database_project\\server\\test_input.json'\n    at Object.readFileSync (node:fs:457:20)\n    at main (file:///H:/database_project/src/pipeline/cli.js:16:24)\n    at file:///H:/database_project/src/pipeline/cli.js:47:1\n    at ModuleJob.run (node:internal/modules/esm/module_job:222:25)\n    at async ModuleLoader.import (node:internal/modules/esm/loader:323:24)\n    at async loadESM (node:internal/process/esm_loader:28:7)\n    at async handleMainPromise (node:internal/modules/run_main:113:12)"
+}

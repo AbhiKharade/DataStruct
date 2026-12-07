@@ -1,0 +1,434 @@
+import os
+import shutil
+import tempfile
+from itertools import islice
+from typing import Optional
+from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTasks
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel
+from typing import Dict, Any
+import hashlib
+import uuid
+from schemas import TelemetryEvent
+from loop2_memory import DynamicCorrectionMemory
+from loop3_dataset_pipeline import TelemetryLogger
+import pandas as pd
+import docx
+import fitz  # PyMuPDF
+import json
+import random
+import time
+import smtplib
+from email.mime.text import MIMEText
+import subprocess
+
+# In-memory store for OTPs
+otp_store = {}
+
+class SendOTPRequest(BaseModel):
+    email: str
+
+class VerifyOTPRequest(BaseModel):
+    email: str
+    otp: str
+
+class CorrectionRequest(BaseModel):
+    original_input: str
+    bad_output: Dict[str, Any]
+    corrected_output: Dict[str, Any]
+    failure_reason: str
+
+# Load .env once at startup
+from dotenv import load_dotenv
+env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '../.env'))
+load_dotenv(dotenv_path=env_path)
+print(f"Loaded DATABASE_URL from .env: {'DATABASE_URL' in os.environ}")
+
+import models
+import database
+from auth_routes import router as auth_router
+from history_routes import router as history_router
+
+app = FastAPI()
+
+raw_api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("VITE_GEMINI_API_KEY")
+api_key = raw_api_key.strip() if raw_api_key else None
+memory = DynamicCorrectionMemory(api_key=api_key) if api_key else None
+
+# Create tables if they don't exist (retry briefly for transient DNS/network blips on reload)
+for _attempt in range(3):
+    try:
+        models.Base.metadata.create_all(bind=database.engine)
+        break
+    except Exception as _db_err:
+        print(f"Warning: DB table initialization attempt {_attempt + 1} failed: {_db_err}")
+        time.sleep(1)
+
+app.include_router(auth_router)
+app.include_router(history_router)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.post("/auth/send-otp")
+async def send_otp(req: SendOTPRequest):
+    otp = f"{random.randint(0, 999999):06d}"
+    
+    expiration = time.time() + 600
+    otp_store[req.email] = {"otp": otp, "expires": expiration}
+    
+    sender_email = os.environ.get("SMTP_EMAIL")
+    sender_password = os.environ.get("SMTP_PASSWORD")
+    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com")
+    smtp_port = int(os.environ.get("SMTP_PORT", 587))
+    
+    if sender_email and sender_password:
+        try:
+            msg = MIMEText(f"Your DataStruct Verification Code is: {otp}\n\nThis code will expire in 10 minutes.")
+            msg['Subject'] = 'DataStruct Verification Code'
+            msg['From'] = sender_email
+            msg['To'] = req.email
+            
+            server = smtplib.SMTP(smtp_host, smtp_port)
+            server.starttls()
+            server.login(sender_email, sender_password)
+            server.send_message(msg)
+            server.quit()
+            print(f"Successfully sent OTP email to {req.email}")
+        except Exception as e:
+            print(f"Error sending email: {e}")
+            return {"status": "error", "message": f"Failed to send email: {str(e)}"}
+    else:
+        print(f"\n=========================================")
+        print(f"MOCK EMAIL SENT TO: {req.email}")
+        print(f"OTP CODE: {otp}")
+        print(f"=========================================\n")
+    
+    return {"status": "success", "message": "OTP sent successfully."}
+
+@app.post("/auth/verify-otp")
+async def verify_otp(req: VerifyOTPRequest):
+    record = otp_store.get(req.email)
+    
+    if not record:
+        return {"status": "error", "message": "No OTP found for this email."}
+        
+    if time.time() > record["expires"]:
+        del otp_store[req.email]
+        return {"status": "error", "message": "OTP expired."}
+        
+    if record["otp"] == req.otp:
+        del otp_store[req.email]
+        return {"status": "success", "message": "OTP verified successfully."}
+        
+    return {"status": "error", "message": "Invalid OTP."}
+
+@app.post("/feedback/correct")
+async def apply_correction(request: CorrectionRequest, bg_tasks: BackgroundTasks):
+    doc_signature = hashlib.sha256(request.original_input.encode("utf-8")).hexdigest()
+    
+    telemetry = TelemetryEvent(
+        event_id=str(uuid.uuid4()),
+        timestamp=str(time.time()),
+        document_signature=doc_signature,
+        original_input=request.original_input,
+        generated_output=request.bad_output,
+        error_log=request.failure_reason,
+        corrected_output=request.corrected_output,
+        source="user_explicit_correction"
+    )
+    bg_tasks.add_task(TelemetryLogger.log_event, telemetry)
+    if memory:
+        bg_tasks.add_task(memory.record_correction, request.original_input, json.dumps(request.bad_output), request.failure_reason, json.dumps(request.corrected_output))
+    
+    return {"status": "Correction applied to memory and telemetry."}
+
+ocr = None
+
+def _get_ocr():
+    global ocr
+    if ocr is not None:
+        return ocr
+
+    preferred_engine = os.environ.get("OCR_ENGINE", "rapidocr").strip().lower()
+    if preferred_engine != "paddleocr":
+        try:
+            from rapidocr_onnxruntime import RapidOCR
+            ocr = ("rapidocr", RapidOCR())
+            return ocr
+        except Exception as e:
+            print(f"Warning: RapidOCR init failed, falling back to PaddleOCR: {e}")
+
+    try:
+        # Skip slow remote model-hoster checks when models are already cached locally
+        os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
+        from paddleocr import PaddleOCR
+        try:
+            instance = PaddleOCR(
+                use_doc_orientation_classify=False,
+                use_doc_unwarping=False,
+                use_textline_orientation=False,
+                lang='en',
+                text_det_limit_side_len=960,
+                enable_mkldnn=False,
+                text_recognition_batch_size=16,
+            )
+        except TypeError:
+            instance = PaddleOCR(use_angle_cls=False, lang='en')
+        ocr = ("paddleocr", instance)
+    except Exception as e:
+        print(f"Warning: Failed to initialize PaddleOCR: {e}")
+    return ocr
+
+def _load_and_resize_image(file_path, max_side=1600):
+    import cv2
+    img = cv2.imread(file_path)
+    if img is None:
+        # Fallback to PIL for formats/paths cv2.imread might reject
+        from PIL import Image
+        import numpy as np
+        with Image.open(file_path) as pil_img:
+            img = cv2.cvtColor(np.array(pil_img.convert("RGB")), cv2.COLOR_RGB2BGR)
+    h, w = img.shape[:2]
+    longest = max(h, w)
+    if longest > max_side:
+        scale = max_side / float(longest)
+        img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+    return img
+
+def extract_from_image(file_path):
+    t0 = time.time()
+    ocr_entry = _get_ocr()
+    if not ocr_entry:
+        raise Exception("OCR engine not initialized.")
+    engine_name, ocr_instance = ocr_entry
+    print(f"Running {engine_name} on {os.path.basename(file_path)}...")
+
+    extracted_text = []
+    if engine_name == "rapidocr":
+        img = _load_and_resize_image(file_path)
+        result, _ = ocr_instance(img)
+        if result:
+            for item in result:
+                if isinstance(item, (list, tuple)) and len(item) >= 2 and item[1]:
+                    extracted_text.append(str(item[1]))
+    else:
+        # PaddleOCR fallback / explicit mode
+        img_input = file_path
+        resized_temp = None
+        try:
+            img = _load_and_resize_image(file_path)
+            import cv2
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
+                resized_temp = tmp.name
+            cv2.imwrite(resized_temp, img)
+            img_input = resized_temp
+        except Exception:
+            img_input = file_path
+
+        try:
+            result = ocr_instance.predict(img_input) if hasattr(ocr_instance, "predict") else ocr_instance.ocr(img_input)
+            if result:
+                for page_res in result:
+                    if not page_res:
+                        continue
+                    if (isinstance(page_res, dict) or hasattr(page_res, "get")) and "rec_texts" in page_res:
+                        texts = page_res.get("rec_texts") or []
+                        extracted_text.extend(str(t) for t in texts if t)
+                    elif isinstance(page_res, (list, tuple)):
+                        for line in page_res:
+                            if isinstance(line, (list, tuple)) and len(line) > 1 and isinstance(line[1], (list, tuple)):
+                                extracted_text.append(str(line[1][0]))
+        finally:
+            if resized_temp and os.path.exists(resized_temp):
+                try:
+                    os.remove(resized_temp)
+                except OSError:
+                    pass
+
+    print(f"{engine_name} finished in {time.time() - t0:.2f}s ({len(extracted_text)} lines extracted).")
+    return [{"page_number": 1, "text": "\n".join(extracted_text)}]
+
+def extract_from_pdf(file_path):
+    doc = fitz.open(file_path)
+    pages = []
+    for i, page in enumerate(doc):
+        text = page.get_text()
+        if text.strip():
+            pages.append({"page_number": i + 1, "text": text.strip()})
+    
+    if not pages:
+        for i, page in enumerate(doc):
+            pix = page.get_pixmap(dpi=150)
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".png") as tmp:
+                tmp_png = tmp.name
+            try:
+                pix.save(tmp_png)
+                ocr_pages = extract_from_image(tmp_png)
+                page_text = "\n".join(p["text"] for p in ocr_pages if p.get("text"))
+                if page_text.strip():
+                    pages.append({"page_number": i + 1, "text": page_text.strip()})
+            finally:
+                if os.path.exists(tmp_png):
+                    try:
+                        os.remove(tmp_png)
+                    except OSError:
+                        pass
+    return pages
+
+def extract_from_docx(file_path):
+    doc = docx.Document(file_path)
+    lines = [para.text for para in doc.paragraphs if para.text.strip()]
+    for table in doc.tables:
+        for row in table.rows:
+            row_text = [cell.text.strip() for cell in row.cells if cell.text.strip()]
+            if row_text:
+                lines.append(" | ".join(row_text))
+    return [{"page_number": 1, "text": "\n".join(lines)}]
+
+def extract_from_excel(file_path):
+    # Use nrows=50 to prevent loading massive spreadsheets into memory
+    dfs = pd.read_excel(file_path, sheet_name=None, nrows=50)
+    pages = []
+    page_num = 1
+    for sheet, df in dfs.items():
+        text = f"--- Sheet: {sheet} ---\n{df.to_csv(index=False)}"
+        pages.append({"page_number": page_num, "text": text})
+        page_num += 1
+    return pages
+
+def extract_from_csv(file_path):
+    with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+        # Prevent OOM by safely slicing only the first 50 lines from the iterator
+        sample = "".join(list(islice(f, 50)))
+        return [{"page_number": 1, "text": sample}]
+
+@app.post("/process-document")
+async def process_document(
+    files: list[UploadFile] = File(...),
+    predefinedSchema: Optional[str] = Form(None),
+    customApiKey: Optional[str] = Form(None)
+):
+    temp_files = []
+    all_pages = []
+    
+    # Use securely generated temp files to prevent race conditions and path traversals
+    input_json_file = tempfile.NamedTemporaryFile(delete=False, suffix=".json", mode="w", encoding="utf-8")
+    output_json_file = tempfile.NamedTemporaryFile(delete=False, suffix=".json", mode="w+", encoding="utf-8")
+    input_json_path = input_json_file.name
+    output_json_path = output_json_file.name
+    
+    # Close immediately as they will be re-opened during processing
+    input_json_file.close()
+    output_json_file.close()
+    
+    try:
+        page_offset = 0
+        for file in files:
+            ext = os.path.splitext(file.filename)[1].lower()
+            temp_suffix = '.jpg' if ext == '.jfif' else ext
+            with tempfile.NamedTemporaryFile(delete=False, suffix=temp_suffix) as temp_file:
+                shutil.copyfileobj(file.file, temp_file)
+                temp_file_path = temp_file.name
+                temp_files.append(temp_file_path)
+            
+            pages = []
+            
+            if ext in ['.png', '.jpg', '.jpeg', '.bmp', '.jfif']:
+                pages = await run_in_threadpool(extract_from_image, temp_file_path)
+            elif ext == '.pdf':
+                pages = await run_in_threadpool(extract_from_pdf, temp_file_path)
+            elif ext in ['.doc', '.docx']:
+                pages = await run_in_threadpool(extract_from_docx, temp_file_path)
+            elif ext in ['.xls', '.xlsx']:
+                pages = await run_in_threadpool(extract_from_excel, temp_file_path)
+            elif ext in ['.csv', '.txt', '.json']:
+                pages = await run_in_threadpool(extract_from_csv, temp_file_path)
+            else:
+                return {"status": "error", "message": f"Unsupported file type: {ext}"}
+                
+            for page in pages:
+                page['page_number'] += page_offset
+                all_pages.append(page)
+            
+            page_offset += len(pages)
+            
+        original_text = "\n".join([p["text"] for p in all_pages])
+        
+        # --- RETRIEVE DYNAMIC MEMORY ---
+        memory_prompt = ""
+        if memory and original_text.strip():
+            try:
+                memory_prompt = await memory.retrieve_relevant_corrections(original_text)
+            except Exception as e:
+                print(f"Memory retrieval failed: {e}")
+                
+        input_data = {"pages": all_pages}
+        if predefinedSchema:
+            input_data["predefined_schema"] = predefinedSchema
+        if memory_prompt:
+            input_data["dynamic_memory"] = memory_prompt
+            
+        with open(input_json_path, "w", encoding="utf-8") as f:
+            json.dump(input_data, f)
+            
+        env = os.environ.copy()
+        if customApiKey:
+            env["VITE_GEMINI_API_KEY"] = customApiKey.strip()
+            
+        node_cmd = ["node", "../src/pipeline/cli.js", input_json_path, output_json_path]
+        
+        # Offload blocking subprocess to a thread pool to avoid starving the event loop
+        result = await run_in_threadpool(
+            subprocess.run,
+            node_cmd,
+            env=env,
+            capture_output=True,
+            text=True
+        )
+        
+        if result.returncode != 0:
+            error_msg = result.stderr.strip() or result.stdout.strip()
+            
+            # Check if the Node script successfully wrote a structured error to the output file
+            if os.path.exists(output_json_path) and os.path.getsize(output_json_path) > 0:
+                try:
+                    with open(output_json_path, "r", encoding="utf-8") as f:
+                        err_obj = json.load(f)
+                        if "error" in err_obj:
+                            # Use the clean error message provided by Node
+                            return {"status": "error", "message": err_obj["error"]}
+                except Exception:
+                    pass
+            
+            return {"status": "error", "message": f"Node pipeline execution failed: {error_msg}"}
+            
+        if not os.path.exists(output_json_path) or os.path.getsize(output_json_path) == 0:
+            return {"status": "error", "message": "Node pipeline failed to generate output file."}
+            
+        with open(output_json_path, "r", encoding="utf-8") as f:
+            pipeline_result = json.load(f)
+            
+        pipeline_result["original_input"] = original_text
+            
+        return pipeline_result
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+        
+    finally:
+        for p in temp_files + [input_json_path, output_json_path]:
+            if os.path.exists(p):
+                try:
+                    os.remove(p)
+                except:
+                    pass
+
