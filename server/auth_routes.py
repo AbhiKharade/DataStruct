@@ -3,6 +3,7 @@ import jwt
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 from passlib.context import CryptContext
 from pydantic import BaseModel
@@ -54,15 +55,24 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
         raise HTTPException(status_code=404, detail="User not found")
     return user
 
+@router.get("/warmup")
+def warmup_db(db: Session = Depends(database.get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+        return {"status": "ready"}
+    except Exception as e:
+        return {"status": "unavailable", "detail": str(e)}
+
 @router.post("/signup")
 def signup(user: UserCreate, db: Session = Depends(database.get_db)):
-    db_user = db.query(models.User).filter(models.User.email == user.email).first()
+    email_key = user.email.strip().lower()
+    db_user = db.query(models.User).filter(func.lower(models.User.email) == email_key).first()
     if db_user:
         raise HTTPException(status_code=400, detail="Email already registered")
     
     hashed_password = get_password_hash(user.password)
     new_user = models.User(
-        email=user.email,
+        email=email_key,
         full_name=user.full_name,
         password_hash=hashed_password
     )
@@ -73,7 +83,8 @@ def signup(user: UserCreate, db: Session = Depends(database.get_db)):
 
 @router.post("/login")
 def login(user: UserLogin, db: Session = Depends(database.get_db)):
-    db_user = db.query(models.User).filter(models.User.email == user.email).first()
+    email_key = user.email.strip().lower()
+    db_user = db.query(models.User).filter(func.lower(models.User.email) == email_key).first()
     if not db_user or not verify_password(user.password, db_user.password_hash):
         return {"status": "error", "message": "Invalid email or password"}
     

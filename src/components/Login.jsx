@@ -10,6 +10,10 @@ export default function Login() {
   const [error, setError] = React.useState('');
   const [loading, setLoading] = React.useState(false);
 
+  React.useEffect(() => {
+    fetch('http://localhost:8000/auth/warmup').catch(() => {});
+  }, []);
+
   const handleLogin = async (e) => {
     e.preventDefault();
     setError('');

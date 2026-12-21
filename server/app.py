@@ -21,6 +21,7 @@ import random
 import time
 import smtplib
 from email.mime.text import MIMEText
+from email.utils import formataddr, formatdate, make_msgid
 import subprocess
 
 # In-memory store for OTPs
@@ -76,12 +77,35 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+def _send_otp_email(recipient_email: str, otp: str, sender_email: str, sender_password: str, smtp_host: str, smtp_port: int):
+    try:
+        msg = MIMEText(f"Your DataStruct Verification Code is: {otp}\n\nThis code will expire in 10 minutes.")
+        msg['Subject'] = 'DataStruct Verification Code'
+        msg['From'] = formataddr(("DataStruct", sender_email))
+        msg['To'] = recipient_email
+        msg['Date'] = formatdate(localtime=True)
+        msg['Message-ID'] = make_msgid()
+
+        if smtp_port == 465:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as server:
+                server.login(sender_email, sender_password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
+                server.starttls()
+                server.login(sender_email, sender_password)
+                server.send_message(msg)
+        print(f"Successfully sent OTP email to {recipient_email}")
+    except Exception as e:
+        print(f"Error sending email to {recipient_email}: {e}")
+
 @app.post("/auth/send-otp")
-async def send_otp(req: SendOTPRequest):
+async def send_otp(req: SendOTPRequest, bg_tasks: BackgroundTasks):
+    email_key = req.email.strip().lower()
     otp = f"{random.randint(0, 999999):06d}"
     
     expiration = time.time() + 600
-    otp_store[req.email] = {"otp": otp, "expires": expiration}
+    otp_store[email_key] = {"otp": otp, "expires": expiration}
     
     sender_email = os.environ.get("SMTP_EMAIL")
     sender_password = os.environ.get("SMTP_PASSWORD")
@@ -89,24 +113,10 @@ async def send_otp(req: SendOTPRequest):
     smtp_port = int(os.environ.get("SMTP_PORT", 587))
     
     if sender_email and sender_password:
-        try:
-            msg = MIMEText(f"Your DataStruct Verification Code is: {otp}\n\nThis code will expire in 10 minutes.")
-            msg['Subject'] = 'DataStruct Verification Code'
-            msg['From'] = sender_email
-            msg['To'] = req.email
-            
-            server = smtplib.SMTP(smtp_host, smtp_port)
-            server.starttls()
-            server.login(sender_email, sender_password)
-            server.send_message(msg)
-            server.quit()
-            print(f"Successfully sent OTP email to {req.email}")
-        except Exception as e:
-            print(f"Error sending email: {e}")
-            return {"status": "error", "message": f"Failed to send email: {str(e)}"}
+        bg_tasks.add_task(_send_otp_email, email_key, otp, sender_email, sender_password, smtp_host, smtp_port)
     else:
         print(f"\n=========================================")
-        print(f"MOCK EMAIL SENT TO: {req.email}")
+        print(f"MOCK EMAIL SENT TO: {email_key}")
         print(f"OTP CODE: {otp}")
         print(f"=========================================\n")
     
@@ -114,17 +124,18 @@ async def send_otp(req: SendOTPRequest):
 
 @app.post("/auth/verify-otp")
 async def verify_otp(req: VerifyOTPRequest):
-    record = otp_store.get(req.email)
+    email_key = req.email.strip().lower()
+    record = otp_store.get(email_key)
     
     if not record:
         return {"status": "error", "message": "No OTP found for this email."}
         
     if time.time() > record["expires"]:
-        del otp_store[req.email]
+        del otp_store[email_key]
         return {"status": "error", "message": "OTP expired."}
         
-    if record["otp"] == req.otp:
-        del otp_store[req.email]
+    if record["otp"] == req.otp.strip():
+        del otp_store[email_key]
         return {"status": "success", "message": "OTP verified successfully."}
         
     return {"status": "error", "message": "Invalid OTP."}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Database } from 'lucide-react';
 
@@ -11,6 +11,10 @@ export default function Signup() {
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    fetch('http://localhost:8000/auth/warmup').catch(() => {});
+  }, []);
 
   const handleSignupStep1 = async (e) => {
     e.preventDefault();
