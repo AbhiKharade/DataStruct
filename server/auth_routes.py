@@ -13,6 +13,7 @@ import database
 router = APIRouter(prefix="/auth", tags=["auth"])
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 security = HTTPBearer()
+known_registered_emails = set()
 
 SECRET_KEY = os.environ.get("JWT_SECRET_KEY", "supersecretkey") 
 ALGORITHM = "HS256"
@@ -79,6 +80,7 @@ def signup(user: UserCreate, db: Session = Depends(database.get_db)):
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
+    known_registered_emails.add(email_key)
     return {"status": "success", "message": "User created successfully"}
 
 @router.post("/login")
@@ -87,7 +89,8 @@ def login(user: UserLogin, db: Session = Depends(database.get_db)):
     db_user = db.query(models.User).filter(func.lower(models.User.email) == email_key).first()
     if not db_user or not verify_password(user.password, db_user.password_hash):
         return {"status": "error", "message": "Invalid email or password"}
-    
+
+    known_registered_emails.add(email_key)
     access_token = create_access_token(data={"sub": db_user.email})
     return {
         "status": "success",

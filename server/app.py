@@ -3,9 +3,11 @@ import shutil
 import tempfile
 from itertools import islice
 from typing import Optional
-from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTasks
+from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTasks, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import func
+from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Dict, Any
 import hashlib
@@ -20,12 +22,15 @@ import json
 import random
 import time
 import smtplib
+import threading
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate, make_msgid
 import subprocess
 
-# In-memory store for OTPs
+# In-memory stores for OTPs & Demo IP tracking
 otp_store = {}
+reset_otp_store = {}
+demo_used_ips = set()
 
 class SendOTPRequest(BaseModel):
     email: str
@@ -33,6 +38,11 @@ class SendOTPRequest(BaseModel):
 class VerifyOTPRequest(BaseModel):
     email: str
     otp: str
+
+class ResetPasswordRequest(BaseModel):
+    email: str
+    otp: str
+    new_password: str
 
 class CorrectionRequest(BaseModel):
     original_input: str
@@ -48,7 +58,7 @@ print(f"Loaded DATABASE_URL from .env: {'DATABASE_URL' in os.environ}")
 
 import models
 import database
-from auth_routes import router as auth_router
+from auth_routes import router as auth_router, get_password_hash, known_registered_emails
 from history_routes import router as history_router
 
 app = FastAPI()
@@ -61,6 +71,13 @@ memory = DynamicCorrectionMemory(api_key=api_key) if api_key else None
 for _attempt in range(3):
     try:
         models.Base.metadata.create_all(bind=database.engine)
+        with database.SessionLocal() as _db:
+            known_registered_emails.update(
+                row[0].strip().lower() for row in _db.query(models.User.email).all() if row[0]
+            )
+            demo_used_ips.update(
+                row[0].strip() for row in _db.query(models.DemoUsage.ip_address).all() if row[0]
+            )
         break
     except Exception as _db_err:
         print(f"Warning: DB table initialization attempt {_attempt + 1} failed: {_db_err}")
@@ -77,10 +94,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-def _send_otp_email(recipient_email: str, otp: str, sender_email: str, sender_password: str, smtp_host: str, smtp_port: int):
+def _send_otp_email(
+    recipient_email: str,
+    otp: str,
+    sender_email: str,
+    sender_password: str,
+    smtp_host: str,
+    smtp_port: int,
+    subject: str = 'DataStruct Verification Code',
+    body_prefix: str = 'Your DataStruct Verification Code is'
+):
     try:
-        msg = MIMEText(f"Your DataStruct Verification Code is: {otp}\n\nThis code will expire in 10 minutes.")
-        msg['Subject'] = 'DataStruct Verification Code'
+        msg = MIMEText(f"{body_prefix}: {otp}\n\nThis code will expire in 10 minutes.")
+        msg['Subject'] = subject
         msg['From'] = formataddr(("DataStruct", sender_email))
         msg['To'] = recipient_email
         msg['Date'] = formatdate(localtime=True)
@@ -99,46 +125,120 @@ def _send_otp_email(recipient_email: str, otp: str, sender_email: str, sender_pa
     except Exception as e:
         print(f"Error sending email to {recipient_email}: {e}")
 
-@app.post("/auth/send-otp")
-async def send_otp(req: SendOTPRequest, bg_tasks: BackgroundTasks):
-    email_key = req.email.strip().lower()
+def _dispatch_otp(
+    email_key: str,
+    store: dict,
+    bg_tasks: BackgroundTasks,
+    subject: str = 'DataStruct Verification Code',
+    body_prefix: str = 'Your DataStruct Verification Code is'
+):
     otp = f"{random.randint(0, 999999):06d}"
-    
-    expiration = time.time() + 600
-    otp_store[email_key] = {"otp": otp, "expires": expiration}
-    
+    store[email_key] = {"otp": otp, "expires": time.time() + 600}
+
     sender_email = os.environ.get("SMTP_EMAIL")
     sender_password = os.environ.get("SMTP_PASSWORD")
     smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com")
-    smtp_port = int(os.environ.get("SMTP_PORT", 587))
-    
+    default_port = 465 if smtp_host == "smtp.gmail.com" else 587
+    smtp_port = int(os.environ.get("SMTP_PORT", default_port))
+
     if sender_email and sender_password:
-        bg_tasks.add_task(_send_otp_email, email_key, otp, sender_email, sender_password, smtp_host, smtp_port)
+        threading.Thread(
+            target=_send_otp_email,
+            args=(email_key, otp, sender_email, sender_password, smtp_host, smtp_port, subject, body_prefix),
+            daemon=True,
+        ).start()
     else:
         print(f"\n=========================================")
-        print(f"MOCK EMAIL SENT TO: {email_key}")
+        print(f"MOCK EMAIL ({subject}) SENT TO: {email_key}")
         print(f"OTP CODE: {otp}")
         print(f"=========================================\n")
-    
+
+def _consume_otp(email_key: str, otp_value: str, store: dict, missing_msg: str):
+    record = store.get(email_key)
+    if not record:
+        return False, missing_msg
+    if time.time() > record["expires"]:
+        del store[email_key]
+        return False, "OTP expired."
+    if record["otp"] != otp_value.strip():
+        return False, "Invalid OTP."
+    del store[email_key]
+    return True, None
+
+async def _email_exists(email_key: str, db: Session) -> bool:
+    if email_key in known_registered_emails:
+        return True
+    existing_user = await run_in_threadpool(
+        lambda: db.query(models.User).filter(func.lower(models.User.email) == email_key).first()
+    )
+    if existing_user:
+        known_registered_emails.add(email_key)
+        return True
+    return False
+
+@app.post("/auth/send-otp")
+async def send_otp(req: SendOTPRequest, bg_tasks: BackgroundTasks, db: Session = Depends(database.get_db)):
+    email_key = req.email.strip().lower()
+
+    if await _email_exists(email_key, db):
+        return {"status": "error", "message": "Email already registered. Please log in instead."}
+
+    _dispatch_otp(email_key, otp_store, bg_tasks)
     return {"status": "success", "message": "OTP sent successfully."}
 
 @app.post("/auth/verify-otp")
 async def verify_otp(req: VerifyOTPRequest):
     email_key = req.email.strip().lower()
-    record = otp_store.get(email_key)
-    
+    ok, err_msg = _consume_otp(email_key, req.otp, otp_store, "No OTP found for this email.")
+    if not ok:
+        return {"status": "error", "message": err_msg}
+    return {"status": "success", "message": "OTP verified successfully."}
+
+@app.post("/auth/forgot-password/send-otp")
+async def forgot_password_send_otp(req: SendOTPRequest, bg_tasks: BackgroundTasks, db: Session = Depends(database.get_db)):
+    email_key = req.email.strip().lower()
+
+    if not await _email_exists(email_key, db):
+        return {"status": "error", "message": "No account found with this email."}
+
+    _dispatch_otp(
+        email_key,
+        reset_otp_store,
+        bg_tasks,
+        subject='DataStruct Password Reset Code',
+        body_prefix='Your DataStruct Password Reset Code is'
+    )
+    return {"status": "success", "message": "Password reset OTP sent to your email."}
+
+@app.post("/auth/forgot-password/reset")
+async def forgot_password_reset(req: ResetPasswordRequest, db: Session = Depends(database.get_db)):
+    email_key = req.email.strip().lower()
+    if not req.new_password or len(req.new_password) < 4:
+        return {"status": "error", "message": "Password must be at least 4 characters."}
+
+    record = reset_otp_store.get(email_key)
     if not record:
-        return {"status": "error", "message": "No OTP found for this email."}
-        
+        return {"status": "error", "message": "No reset OTP found for this email."}
     if time.time() > record["expires"]:
-        del otp_store[email_key]
+        del reset_otp_store[email_key]
         return {"status": "error", "message": "OTP expired."}
-        
-    if record["otp"] == req.otp.strip():
-        del otp_store[email_key]
-        return {"status": "success", "message": "OTP verified successfully."}
-        
-    return {"status": "error", "message": "Invalid OTP."}
+    if record["otp"] != req.otp.strip():
+        return {"status": "error", "message": "Invalid OTP."}
+
+    def _update_password():
+        user = db.query(models.User).filter(func.lower(models.User.email) == email_key).first()
+        if not user:
+            return False
+        user.password_hash = get_password_hash(req.new_password)
+        db.commit()
+        return True
+
+    updated = await run_in_threadpool(_update_password)
+    if not updated:
+        return {"status": "error", "message": "User not found."}
+
+    del reset_otp_store[email_key]
+    return {"status": "success", "message": "Password updated successfully."}
 
 @app.post("/feedback/correct")
 async def apply_correction(request: CorrectionRequest, bg_tasks: BackgroundTasks):
@@ -197,7 +297,7 @@ def _get_ocr():
         print(f"Warning: Failed to initialize PaddleOCR: {e}")
     return ocr
 
-def _load_and_resize_image(file_path, max_side=1600):
+def _load_and_resize_image(file_path, max_side=1280):
     import cv2
     img = cv2.imread(file_path)
     if img is None:
@@ -224,7 +324,7 @@ def extract_from_image(file_path):
     extracted_text = []
     if engine_name == "rapidocr":
         img = _load_and_resize_image(file_path)
-        result, _ = ocr_instance(img)
+        result, _ = ocr_instance(img, use_cls=False)
         if result:
             for item in result:
                 if isinstance(item, (list, tuple)) and len(item) >= 2 and item[1]:
@@ -320,12 +420,69 @@ def extract_from_csv(file_path):
         sample = "".join(list(islice(f, 50)))
         return [{"page_number": 1, "text": sample}]
 
+def _get_client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        ip = forwarded.split(",")[0].strip()
+    else:
+        ip = (request.headers.get("x-real-ip") or (request.client.host if request.client else "unknown")).strip()
+    return "127.0.0.1" if ip == "::1" else ip
+
+async def _is_demo_ip_used(ip: str, db: Session) -> bool:
+    if ip in demo_used_ips:
+        return True
+    try:
+        existing = await run_in_threadpool(
+            lambda: db.query(models.DemoUsage).filter(models.DemoUsage.ip_address == ip).first()
+        )
+        if existing:
+            demo_used_ips.add(ip)
+            return True
+    except Exception as e:
+        print(f"Demo IP lookup fallback to memory: {e}")
+    return False
+
+async def _record_demo_ip(ip: str, db: Session):
+    demo_used_ips.add(ip)
+    def _save():
+        try:
+            existing = db.query(models.DemoUsage).filter(models.DemoUsage.ip_address == ip).first()
+            if not existing:
+                db.add(models.DemoUsage(ip_address=ip))
+                db.commit()
+        except Exception as e:
+            db.rollback()
+            print(f"Failed to persist DemoUsage for {ip}: {e}")
+    await run_in_threadpool(_save)
+
+@app.get("/demo/status")
+async def get_demo_status(request: Request, db: Session = Depends(database.get_db)):
+    client_ip = _get_client_ip(request)
+    used = await _is_demo_ip_used(client_ip, db)
+    return {
+        "status": "success",
+        "ip": client_ip,
+        "demo_used": used,
+        "is_new_user": not used
+    }
+
 @app.post("/process-document")
 async def process_document(
+    request: Request,
     files: list[UploadFile] = File(...),
     predefinedSchema: Optional[str] = Form(None),
-    customApiKey: Optional[str] = Form(None)
+    customApiKey: Optional[str] = Form(None),
+    isDemo: Optional[str] = Form(None),
+    db: Session = Depends(database.get_db)
 ):
+    demo_mode = bool(isDemo and isDemo.strip().lower() == "true")
+    client_ip = _get_client_ip(request)
+    if demo_mode and await _is_demo_ip_used(client_ip, db):
+        return {
+            "status": "error",
+            "code": "DEMO_LIMIT_REACHED",
+            "message": "Demo limit reached for your IP address. Please Sign Up or Log In to continue."
+        }
     temp_files = []
     all_pages = []
     
@@ -373,12 +530,14 @@ async def process_document(
         original_text = "\n".join([p["text"] for p in all_pages])
         
         # --- RETRIEVE DYNAMIC MEMORY ---
+        t_mem = time.time()
         memory_prompt = ""
         if memory and original_text.strip():
             try:
                 memory_prompt = await memory.retrieve_relevant_corrections(original_text)
             except Exception as e:
                 print(f"Memory retrieval failed: {e}")
+        print(f"Memory retrieval took {time.time() - t_mem:.2f}s")
                 
         input_data = {"pages": all_pages}
         if predefinedSchema:
@@ -395,6 +554,7 @@ async def process_document(
             
         node_cmd = ["node", "../src/pipeline/cli.js", input_json_path, output_json_path]
         
+        t_node = time.time()
         # Offload blocking subprocess to a thread pool to avoid starving the event loop
         result = await run_in_threadpool(
             subprocess.run,
@@ -403,6 +563,7 @@ async def process_document(
             capture_output=True,
             text=True
         )
+        print(f"Node AI pipeline took {time.time() - t_node:.2f}s (rc={result.returncode})")
         
         if result.returncode != 0:
             error_msg = result.stderr.strip() or result.stdout.strip()
@@ -427,7 +588,10 @@ async def process_document(
             pipeline_result = json.load(f)
             
         pipeline_result["original_input"] = original_text
-            
+
+        if demo_mode and pipeline_result.get("status") == "success":
+            await _record_demo_ip(client_ip, db)
+
         return pipeline_result
         
     except HTTPException:

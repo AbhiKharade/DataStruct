@@ -72,7 +72,7 @@ ${JSON.stringify(pages, null, 2)}
 
     try {
       const abortController = new AbortController();
-      const timeoutId = setTimeout(() => abortController.abort(), 180000); // 180s timeout
+      const timeoutId = setTimeout(() => abortController.abort(), 60000); // 60s timeout
       
       let response;
       if (provider.type === 'gemini') {
@@ -144,7 +144,7 @@ ${JSON.stringify(pages, null, 2)}
       attempt++;
       let errorMessage = error.message || String(error);
       if (error.name === 'AbortError') {
-        errorMessage = 'RETRY_REQUIRED: API Request timed out after 180 seconds';
+        errorMessage = 'RETRY_REQUIRED: API Request timed out after 60 seconds';
       }
       
       if (attempt >= maxRetries || !errorMessage.includes('RETRY_REQUIRED')) {

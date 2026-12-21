@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Sparkles, FileText, Loader2, UploadCloud, Edit3 } from 'lucide-react';
+import { Sparkles, FileText, Loader2, UploadCloud, Edit3, FileSpreadsheet, FileJson, Image as ImageIcon, ScanText } from 'lucide-react';
 
 const DataInput = ({ onProcessFiles, onProcessText, isProcessing }) => {
   const [input, setInput] = useState('');
@@ -178,22 +178,16 @@ const DataInput = ({ onProcessFiles, onProcessText, isProcessing }) => {
   };
 
   return (
-    <div className="glass-panel input-group" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', alignItems: 'center', padding: '3rem 2rem' }}>
+    <div className="upload-card-shell input-group">
       
       {/* Main UI or Selected File View */}
       {selectedFiles.length === 0 ? (
         <>
           {/* Upload Zone */}
           <div 
+            className={`upload-dropzone${isDragging ? ' dragging' : ''}`}
             style={{ 
-              border: `2px dashed ${isDragging ? 'var(--primary-color)' : 'var(--accent-color)'}`, 
-              borderRadius: '12px', 
-              padding: '3rem 2rem', 
-              width: '100%', 
-              textAlign: 'center',
               cursor: isProcessing ? 'not-allowed' : 'default',
-              background: isDragging ? 'rgba(99, 102, 241, 0.15)' : 'rgba(99, 102, 241, 0.05)',
-              transition: 'all 0.3s ease',
               opacity: isProcessing ? 0.7 : 1
             }}
             onDragOver={handleDragOver}
@@ -224,25 +218,35 @@ const DataInput = ({ onProcessFiles, onProcessText, isProcessing }) => {
               renderProgressIndicator()
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
-                <UploadCloud size={48} color="var(--accent-color)" style={{ transform: isDragging ? 'scale(1.1)' : 'scale(1)', transition: 'transform 0.2s ease' }} />
-                <h3>Drag & Drop Documents or Folders</h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
+                <div className="upload-icon-circle">
+                  <UploadCloud size={30} style={{ transform: isDragging ? 'scale(1.1)' : 'scale(1)', transition: 'transform 0.2s ease' }} />
+                </div>
+                <h3 style={{ margin: 0 }}>Drag &amp; Drop Documents or Folders</h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', margin: 0 }}>
                   Drop your files here directly, or{' '}
                   <span 
-                    style={{ color: 'var(--primary-color)', cursor: 'pointer', textDecoration: 'underline' }}
+                    style={{ color: '#A78BFA', cursor: 'pointer', textDecoration: 'underline', fontWeight: 600 }}
                     onClick={() => !isProcessing && fileInputRef.current?.click()}
                   >
                     browse files
                   </span>
                   {' '}or{' '}
                   <span 
-                    style={{ color: 'var(--primary-color)', cursor: 'pointer', textDecoration: 'underline' }}
+                    style={{ color: '#A78BFA', cursor: 'pointer', textDecoration: 'underline', fontWeight: 600 }}
                     onClick={() => !isProcessing && folderInputRef.current?.click()}
                   >
                     browse folder
                   </span>
                   .
                 </p>
+
+                <div className="dropzone-formats-row">
+                  <span className="mini-pill purple"><FileText size={11} /> PDF</span>
+                  <span className="mini-pill emerald"><FileSpreadsheet size={11} /> CSV</span>
+                  <span className="mini-pill blue"><FileJson size={11} /> JSON</span>
+                  <span className="mini-pill"><ImageIcon size={11} /> PNG</span>
+                  <span className="mini-pill purple"><ScanText size={11} /> Scanned Docs</span>
+                </div>
               </div>
             )}
           </div>
@@ -325,11 +329,11 @@ const DataInput = ({ onProcessFiles, onProcessText, isProcessing }) => {
       {/* Manual Input Section */}
       {selectedFiles.length === 0 && (
         <button 
-          className="btn-secondary"
-          style={{ marginTop: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+          className="manual-toggle-pill"
+          style={{ marginTop: '0.5rem' }}
           onClick={() => setShowManualInput(!showManualInput)}
         >
-          <Edit3 size={16} />
+          <Edit3 size={15} />
           {showManualInput ? "Hide Manual Input" : "Or paste raw text manually"}
         </button>
       )}

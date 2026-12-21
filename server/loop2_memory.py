@@ -26,6 +26,10 @@ class DynamicCorrectionMemory:
 
     async def retrieve_relevant_corrections(self, query_text: str, top_k: int = 2) -> str:
         try:
+            count = await asyncio.to_thread(self.collection.count)
+            if count == 0:
+                return ""
+
             embedding = await self._embed_text(query_text)
             if not embedding:
                 return ""

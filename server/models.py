@@ -24,3 +24,11 @@ class ExtractionHistory(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
     owner = relationship("User", back_populates="extractions")
+
+
+class DemoUsage(Base):
+    __tablename__ = "demo_usage"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ip_address = Column(String, unique=True, index=True, nullable=False)
+    used_at = Column(DateTime, default=datetime.utcnow)

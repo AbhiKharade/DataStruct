@@ -58,11 +58,14 @@ Output Format:
     if (provider.type === 'openrouter' && !orKey) { attempt++; continue; }
 
     try {
+      const abortController = new AbortController();
+      const timeoutId = setTimeout(() => abortController.abort(), 60000);
       let response;
       if (provider.type === 'gemini') {
           response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${provider.model}:generateContent?key=${apiKey}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            signal: abortController.signal,
             body: JSON.stringify({
               contents: [{ parts: [{ text: prompt }] }],
               generationConfig: {
@@ -78,6 +81,7 @@ Output Format:
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${orKey}`
             },
+            signal: abortController.signal,
             body: JSON.stringify({
               model: provider.model,
               messages: [{ role: 'user', content: prompt }],
@@ -85,6 +89,7 @@ Output Format:
             })
           });
       }
+      clearTimeout(timeoutId);
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
@@ -113,11 +118,12 @@ Output Format:
 
     } catch (error) {
       attempt++;
-      if (attempt >= maxRetries || !error.message.includes('RETRY_REQUIRED')) {
-        if (error.message.toLowerCase().includes('high demand') || error.message.toLowerCase().includes('quota') || error.message.includes('503')) {
+      const errMsg = error.name === 'AbortError' ? 'RETRY_REQUIRED: API Request timed out after 60 seconds' : (error.message || String(error));
+      if (attempt >= maxRetries || !errMsg.includes('RETRY_REQUIRED')) {
+        if (errMsg.toLowerCase().includes('high demand') || errMsg.toLowerCase().includes('quota') || errMsg.includes('503')) {
           throw new Error("Model in high demand, wait some time.");
         }
-        throw new Error(`AI Repair Failed: ${error.message.replace('RETRY_REQUIRED: ', '')}`);
+        throw new Error(`AI Repair Failed: ${errMsg.replace('RETRY_REQUIRED: ', '')}`);
       }
       console.log(`${provider.type} failed (Attempt ${attempt}/${maxRetries}). Retrying in ${attempt * 2} seconds...`);
       await new Promise(resolve => setTimeout(resolve, attempt * 2000));
