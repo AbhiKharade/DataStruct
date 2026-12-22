@@ -16,13 +16,16 @@ import {
   FileSpreadsheet,
   FileJson,
   Code2,
-  Upload
+  Upload,
+  Menu,
+  X
 } from 'lucide-react';
 import { API_BASE_URL } from '../config';
 
 export default function LandingPage() {
   const navigate = useNavigate();
   const [scrolled, setScrolled] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     // Wake up both the backend (Render) and PostgreSQL (Neon) while visitor views the landing page
@@ -50,8 +53,25 @@ export default function LandingPage() {
           <div className="nav-actions">
             <button className="btn-ghost" onClick={() => navigate('/login')}>Log In</button>
             <button className="btn-primary" onClick={() => navigate('/signup')}>Sign Up</button>
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={() => setMobileMenuOpen(prev => !prev)}
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
           </div>
         </nav>
+
+        {mobileMenuOpen && (
+          <div className="landing-mobile-menu">
+            <a href="#features" onClick={() => setMobileMenuOpen(false)}>Features</a>
+            <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)}>How It Works</a>
+            <a href="#industries" onClick={() => setMobileMenuOpen(false)}>Industries</a>
+          </div>
+        )}
       </div>
 
       <div className="landing-container">

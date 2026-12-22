@@ -49,7 +49,7 @@ const SettingsModal = ({ isOpen, onClose }) => {
           </p>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', flexWrap: 'wrap' }}>
           <button className="btn-secondary" onClick={onClose}>
             Cancel
           </button>

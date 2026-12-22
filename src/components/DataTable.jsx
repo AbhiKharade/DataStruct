@@ -66,7 +66,7 @@ const DataTable = ({ columns, data, tableName = 'data' }) => {
 
   return (
     <div className="table-wrapper glass-panel">
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginBottom: '1rem' }}>
+      <div className="table-actions-bar" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginBottom: '1rem' }}>
         <button 
           onClick={handleCopy} 
           style={{ background: 'rgba(255,255,255,0.1)', border: 'none', padding: '0.5rem 1rem', borderRadius: '4px', color: 'var(--text-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}

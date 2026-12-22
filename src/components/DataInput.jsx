@@ -41,7 +41,7 @@ const DataInput = ({ onProcessFiles, onProcessText, isProcessing }) => {
     const strokeDashoffset = circumference - (progress / 100) * circumference;
     
     return (
-      <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', background: 'rgba(99, 102, 241, 0.1)', border: '1px solid rgba(99, 102, 241, 0.3)', padding: '1.5rem', borderRadius: '12px', marginTop: '1rem' }}>
+      <div className="extraction-progress-card" style={{ display: 'flex', alignItems: 'center', gap: '1.5rem', background: 'rgba(99, 102, 241, 0.1)', border: '1px solid rgba(99, 102, 241, 0.3)', padding: '1.5rem', borderRadius: '12px', marginTop: '1rem' }}>
         <div style={{ position: 'relative', width: '60px', height: '60px', flexShrink: 0 }}>
           <svg width="60" height="60" viewBox="0 0 60 60">
             <circle cx="30" cy="30" r={radius} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="6" />
@@ -254,7 +254,7 @@ const DataInput = ({ onProcessFiles, onProcessText, isProcessing }) => {
           {error && <div className="error-msg" style={{ width: '100%' }}>{error}</div>}
         </>
       ) : (
-        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '1.5rem', background: 'rgba(255,255,255,0.02)', padding: '2rem', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
+        <div className="selected-files-card" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '1.5rem', background: 'rgba(255,255,255,0.02)', padding: '2rem', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.1)' }}>
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1rem', flexDirection: 'column' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
               <FileText size={32} color="var(--accent-color)" />
@@ -281,7 +281,7 @@ const DataInput = ({ onProcessFiles, onProcessText, isProcessing }) => {
               />
               Do you have a predefined schema? (Optional)
             </label>
-            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.9rem', paddingLeft: '2rem' }}>
+            <p className="schema-help-text" style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.9rem', paddingLeft: '2rem' }}>
               If you already have a database schema, provide it below. We will strictly map the document data into your schema.
             </p>
             
@@ -299,7 +299,7 @@ const DataInput = ({ onProcessFiles, onProcessText, isProcessing }) => {
 
           {isProcessing && renderProgressIndicator()}
 
-          <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
+          <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem', flexWrap: 'wrap' }}>
             <button 
               className="btn-primary" 
               onClick={handleProcessSelectedFile}

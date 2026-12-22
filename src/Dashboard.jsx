@@ -9,7 +9,7 @@ import { generateFullDatabaseSQL } from './utils/sqlGenerator';
 import { 
   LayoutList, Database, ArrowLeft, Network, 
   Home, History, User, Settings, LogOut, FileText,
-  ArrowRight, Cpu, Layers
+  ArrowRight, Cpu, Layers, Menu, X
 } from 'lucide-react';
 import './index.css';
 import { API_BASE_URL } from './config';
@@ -21,6 +21,7 @@ function Dashboard() {
   const [demoUsed, setDemoUsed] = useState(false);
   const [demoStatusLoading, setDemoStatusLoading] = useState(isDemoMode);
   const [activeModule, setActiveModule] = useState('extraction'); // 'extraction', 'history', 'profile', 'settings'
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   
   // Extraction State
   const [currentView, setCurrentView] = useState('input');
@@ -322,65 +323,88 @@ function Dashboard() {
     }));
   };
 
-  const renderSidebar = () => (
-    <div className="sidebar">
-      <div className="sidebar-header">
-        <Database className="brand-icon" size={24} color="var(--accent-color)" />
-        <h2>DataStruct</h2>
-      </div>
-      
-      <div className="sidebar-nav">
-        <button className={`sidebar-item ${activeModule === 'extraction' ? 'active' : ''}`} onClick={() => setActiveModule('extraction')}>
-          <Home size={18} /> Extraction
-        </button>
-        <button className={`sidebar-item ${activeModule === 'history' ? 'active' : ''}`} onClick={() => setActiveModule('history')}>
-          <History size={18} /> History
-        </button>
-        <button className={`sidebar-item ${activeModule === 'profile' ? 'active' : ''}`} onClick={() => setActiveModule('profile')}>
-          <User size={18} /> Profile
-        </button>
-        <button className={`sidebar-item ${activeModule === 'settings' ? 'active' : ''}`} onClick={() => setActiveModule('settings')}>
-          <Settings size={18} /> Settings
-        </button>
-      </div>
+  const selectModule = (mod) => {
+    setActiveModule(mod);
+    setMobileSidebarOpen(false);
+  };
 
-      <div className="sidebar-footer">
+  const renderSidebar = () => (
+    <>
+      {mobileSidebarOpen && (
         <div
-          className="sidebar-user-card"
-          onClick={() => setActiveModule('profile')}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setActiveModule('profile'); }}
-        >
-          <div
-            className="sidebar-user-avatar"
-            style={profileData.avatar ? { backgroundImage: `url(${profileData.avatar})` } : undefined}
+          className="sidebar-backdrop"
+          onClick={() => setMobileSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+      <div className={`sidebar${mobileSidebarOpen ? ' open' : ''}`}>
+        <div className="sidebar-header">
+          <Database className="brand-icon" size={24} color="var(--accent-color)" />
+          <h2>DataStruct</h2>
+          <button
+            type="button"
+            className="sidebar-close-btn"
+            onClick={() => setMobileSidebarOpen(false)}
+            aria-label="Close navigation"
           >
-            {!profileData.avatar && (profileData.name ? profileData.name.charAt(0).toUpperCase() : 'D')}
-          </div>
-          <div className="sidebar-user-meta">
-            <span className="sidebar-user-name">{profileData.name || 'Demo Guest'}</span>
-            <span className="sidebar-user-sub">
-              {!isDemoMode && profileData.email ? profileData.email : 'Demo Mode'}
-            </span>
-          </div>
+            <X size={18} />
+          </button>
+        </div>
+        
+        <div className="sidebar-nav">
+          <button className={`sidebar-item ${activeModule === 'extraction' ? 'active' : ''}`} onClick={() => selectModule('extraction')}>
+            <Home size={18} /> Extraction
+          </button>
+          <button className={`sidebar-item ${activeModule === 'history' ? 'active' : ''}`} onClick={() => selectModule('history')}>
+            <History size={18} /> History
+          </button>
+          <button className={`sidebar-item ${activeModule === 'profile' ? 'active' : ''}`} onClick={() => selectModule('profile')}>
+            <User size={18} /> Profile
+          </button>
+          <button className={`sidebar-item ${activeModule === 'settings' ? 'active' : ''}`} onClick={() => selectModule('settings')}>
+            <Settings size={18} /> Settings
+          </button>
         </div>
 
-        <button
-          className="sidebar-item"
-          onClick={() => {
-            if (!isDemoMode) {
-              localStorage.removeItem('datastruct_profile');
-              localStorage.removeItem('datastruct_token');
-            }
-            navigate('/');
-          }}
-          style={{ color: '#e74c3c' }}
-        >
-          <LogOut size={18} /> {isDemoMode ? 'Exit Demo' : 'Logout'}
-        </button>
+        <div className="sidebar-footer">
+          <div
+            className="sidebar-user-card"
+            onClick={() => selectModule('profile')}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') selectModule('profile'); }}
+          >
+            <div
+              className="sidebar-user-avatar"
+              style={profileData.avatar ? { backgroundImage: `url(${profileData.avatar})` } : undefined}
+            >
+              {!profileData.avatar && (profileData.name ? profileData.name.charAt(0).toUpperCase() : 'D')}
+            </div>
+            <div className="sidebar-user-meta">
+              <span className="sidebar-user-name">{profileData.name || 'Demo Guest'}</span>
+              <span className="sidebar-user-sub">
+                {!isDemoMode && profileData.email ? profileData.email : 'Demo Mode'}
+              </span>
+            </div>
+          </div>
+
+          <button
+            className="sidebar-item"
+            onClick={() => {
+              setMobileSidebarOpen(false);
+              if (!isDemoMode) {
+                localStorage.removeItem('datastruct_profile');
+                localStorage.removeItem('datastruct_token');
+              }
+              navigate('/');
+            }}
+            style={{ color: '#e74c3c' }}
+          >
+            <LogOut size={18} /> {isDemoMode ? 'Exit Demo' : 'Logout'}
+          </button>
+        </div>
       </div>
-    </div>
+    </>
   );
 
   const totalTablesGenerated = extractionHistory.reduce((acc, item) => acc + (Number(item.tables) || 0), 0)
@@ -522,7 +546,7 @@ function Dashboard() {
         )
       ) : (
         <div className="results-view">
-          <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
+          <div className="results-actions-bar" style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
             <button 
               className="btn-secondary" 
               onClick={() => {
@@ -553,7 +577,7 @@ function Dashboard() {
             <div>
               {/* Validation Summary Bar */}
               {pipelineLog && (
-                 <div style={{ background: 'rgba(0,0,0,0.2)', padding: '1rem', borderRadius: '8px', marginBottom: '1rem', display: 'flex', gap: '2rem', flexWrap: 'wrap' }}>
+                 <div className="validation-summary-bar" style={{ background: 'rgba(0,0,0,0.2)', padding: '1rem', borderRadius: '8px', marginBottom: '1rem', display: 'flex', gap: '2rem', flexWrap: 'wrap' }}>
                    <div>
                      <strong>Validation Status:</strong> 
                      <span className={pipelineLog.validation_status === 'FAILED' ? 'fail' : pipelineLog.validation_status === 'WARNING' ? 'warning' : 'pass'} style={{ marginLeft: '0.5rem', fontWeight: 'bold' }}>
@@ -591,7 +615,7 @@ function Dashboard() {
                 </div>
               )}
 
-              <div style={{ display: 'flex', gap: '1rem', marginBottom: '2rem', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '1rem' }}>
+              <div className="results-mode-tabs" style={{ display: 'flex', gap: '1rem', marginBottom: '2rem', borderBottom: '1px solid rgba(255,255,255,0.1)', paddingBottom: '1rem' }}>
                 <button
                   className={`tab-btn ${resultsMode === 'tables' ? 'active' : ''}`}
                   onClick={() => setResultsMode('tables')}
@@ -668,7 +692,7 @@ function Dashboard() {
 
       {isEditingData && (
         <div className="modal-overlay" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.7)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div className="glass-panel" style={{ width: '80%', maxWidth: '800px', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div className="glass-panel correction-modal-panel" style={{ width: '80%', maxWidth: '800px', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <h2 style={{ margin: 0 }}>Edit Data & Submit Correction</h2>
             <p style={{ margin: 0, color: 'var(--text-secondary)' }}>If the AI made a mistake, fix the JSON data below and explain what was wrong. The system will learn from this and apply it to future extractions.</p>
             
@@ -823,7 +847,7 @@ function Dashboard() {
             <h4 style={{ marginBottom: '0.25rem' }}>Email Notifications</h4>
             <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Receive alerts when extractions complete</p>
           </div>
-          <div onClick={() => toggleSetting('emailNotifications')} style={{ width: '40px', height: '24px', background: settings.emailNotifications ? 'var(--accent-color)' : '#888', borderRadius: '12px', position: 'relative', cursor: 'pointer', transition: 'background 0.3s' }}>
+          <div onClick={() => toggleSetting('emailNotifications')} style={{ flexShrink: 0, width: '40px', height: '24px', background: settings.emailNotifications ? 'var(--accent-color)' : '#888', borderRadius: '12px', position: 'relative', cursor: 'pointer', transition: 'background 0.3s' }}>
             <div style={{ width: '20px', height: '20px', background: 'white', borderRadius: '50%', position: 'absolute', top: '2px', left: settings.emailNotifications ? '18px' : '2px', transition: 'left 0.3s', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }}></div>
           </div>
         </div>
@@ -832,7 +856,7 @@ function Dashboard() {
             <h4 style={{ marginBottom: '0.25rem' }}>Dark Mode</h4>
             <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>Toggle theme appearance</p>
           </div>
-          <div onClick={() => toggleSetting('darkMode')} style={{ width: '40px', height: '24px', background: settings.darkMode ? 'var(--accent-color)' : '#888', borderRadius: '12px', position: 'relative', cursor: 'pointer', transition: 'background 0.3s' }}>
+          <div onClick={() => toggleSetting('darkMode')} style={{ flexShrink: 0, width: '40px', height: '24px', background: settings.darkMode ? 'var(--accent-color)' : '#888', borderRadius: '12px', position: 'relative', cursor: 'pointer', transition: 'background 0.3s' }}>
             <div style={{ width: '20px', height: '20px', background: 'white', borderRadius: '50%', position: 'absolute', top: '2px', left: settings.darkMode ? '18px' : '2px', transition: 'left 0.3s', boxShadow: '0 2px 4px rgba(0,0,0,0.2)' }}></div>
           </div>
         </div>
@@ -842,6 +866,20 @@ function Dashboard() {
 
   return (
     <div className="dashboard-layout">
+      <div className="mobile-dash-header">
+        <div className="mobile-dash-brand">
+          <Database size={22} color="var(--accent-color)" />
+          <span>DataStruct</span>
+        </div>
+        <button
+          type="button"
+          className="mobile-dash-menu-btn"
+          onClick={() => setMobileSidebarOpen(true)}
+          aria-label="Open menu"
+        >
+          <Menu size={20} />
+        </button>
+      </div>
       {renderSidebar()}
       <div className="main-content">
         {activeModule === 'extraction' && renderExtraction()}

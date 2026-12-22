@@ -28,12 +28,12 @@ const SQLViewer = ({ sqlString }) => {
 
   return (
     <div className="table-wrapper glass-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%', maxHeight: '600px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+      <div className="viewer-header-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
         <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--accent-color)' }}>
           <Database size={20} />
           Relational Database Schema
         </h3>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
+        <div className="viewer-header-actions" style={{ display: 'flex', gap: '0.5rem' }}>
           <button 
             onClick={handleCopy} 
             style={{ background: 'rgba(255,255,255,0.1)', border: 'none', padding: '0.5rem 1rem', borderRadius: '4px', color: 'var(--text-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
@@ -60,7 +60,7 @@ const SQLViewer = ({ sqlString }) => {
         padding: '1rem',
         border: '1px solid rgba(255,255,255,0.05)'
       }}>
-        <pre style={{ margin: 0, fontFamily: 'monospace', fontSize: '0.9rem', color: '#e2e8f0', whiteSpace: 'pre-wrap' }}>
+        <pre style={{ margin: 0, fontFamily: 'monospace', fontSize: '0.88rem', color: '#e2e8f0', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
           <code>{sqlString && sqlString.trim() ? sqlString : '-- No SQL statements available for this extraction.'}</code>
         </pre>
       </div>

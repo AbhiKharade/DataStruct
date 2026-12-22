@@ -51,7 +51,7 @@ const ERDiagramViewer = ({ chart }) => {
   }, [chart]);
 
   return (
-    <div className="table-wrapper glass-panel" style={{ 
+    <div className="table-wrapper glass-panel er-viewer-panel" style={{ 
       display: 'flex', 
       flexDirection: 'column', 
       height: '100%', 
@@ -88,7 +88,7 @@ const ERDiagramViewer = ({ chart }) => {
             >
               {({ zoomIn, zoomOut, resetTransform }) => (
                 <React.Fragment>
-                  <div style={{ 
+                  <div className="er-zoom-controls" style={{ 
                     position: 'absolute', 
                     bottom: '20px', 
                     right: '20px', 
