@@ -53,6 +53,7 @@ const SQLViewer = ({ sqlString }) => {
       
       <div style={{ 
         flex: 1, 
+        minHeight: '160px',
         overflow: 'auto', 
         background: '#1e1e1e', 
         borderRadius: '8px', 
@@ -60,7 +61,7 @@ const SQLViewer = ({ sqlString }) => {
         border: '1px solid rgba(255,255,255,0.05)'
       }}>
         <pre style={{ margin: 0, fontFamily: 'monospace', fontSize: '0.9rem', color: '#e2e8f0', whiteSpace: 'pre-wrap' }}>
-          <code>{sqlString}</code>
+          <code>{sqlString && sqlString.trim() ? sqlString : '-- No SQL statements available for this extraction.'}</code>
         </pre>
       </div>
     </div>

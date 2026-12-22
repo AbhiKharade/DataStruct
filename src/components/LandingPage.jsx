@@ -18,12 +18,15 @@ import {
   Code2,
   Upload
 } from 'lucide-react';
+import { API_BASE_URL } from '../config';
 
 export default function LandingPage() {
   const navigate = useNavigate();
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
+    // Wake up both the backend (Render) and PostgreSQL (Neon) while visitor views the landing page
+    fetch(`${API_BASE_URL}/auth/warmup`).catch(() => {});
     const onScroll = () => setScrolled(window.scrollY > 18);
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);

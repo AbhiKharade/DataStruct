@@ -170,8 +170,11 @@ export const generateFullDatabaseSQL = (parsedData, tableMapping = {}, options =
   fullSql += `-- Generated at ${new Date().toISOString()}\n\n`;
   
   for (const section in parsedData) {
-    const dataArray = parsedData[section];
-    if (dataArray && dataArray.length > 0) {
+    const rawSection = parsedData[section];
+    const dataArray = Array.isArray(rawSection)
+      ? rawSection
+      : (rawSection && typeof rawSection === 'object' ? [rawSection] : []);
+    if (dataArray.length > 0) {
       // Find all unique keys across all objects
       const allKeys = new Set();
       dataArray.forEach(obj => {

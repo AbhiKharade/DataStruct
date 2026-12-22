@@ -5,6 +5,7 @@ import DataTable from './components/DataTable';
 import SQLViewer from './components/SQLViewer';
 import ERDiagramViewer from './components/ERDiagramViewer';
 import { generateMermaidER } from './utils/mermaidGenerator';
+import { generateFullDatabaseSQL } from './utils/sqlGenerator';
 import { 
   LayoutList, Database, ArrowLeft, Network, 
   Home, History, User, Settings, LogOut, FileText,
@@ -217,7 +218,7 @@ function Dashboard() {
         setParsedData(data.document_data);
         setOriginalInput(data.original_input || '');
         setPipelineLog(data.log);
-        setFinalSQLString(data.finalSQL);
+        setFinalSQLString(data.finalSQL || generateFullDatabaseSQL(data.document_data));
 
         if (isDemoMode) {
           setDemoUsed(true);
@@ -266,6 +267,7 @@ function Dashboard() {
       if (!res.ok) throw new Error("Failed to submit feedback");
 
       setParsedData(correctedData);
+      setFinalSQLString(generateFullDatabaseSQL(correctedData));
       setFeedbackSuccess(true);
       setTimeout(() => {
         setIsEditingData(false);
@@ -638,7 +640,7 @@ function Dashboard() {
 
               {resultsMode === 'database' && (
                 <div>
-                  <SQLViewer sqlString={finalSQLString} />
+                  <SQLViewer sqlString={finalSQLString || generateFullDatabaseSQL(parsedData)} />
                 </div>
               )}
 
@@ -726,8 +728,8 @@ function Dashboard() {
                   className="btn-secondary" 
                   onClick={() => {
                     setParsedData(item.data);
-                    setPipelineLog(null); // No log for history mock yet
-                    setFinalSQLString(''); // Mock
+                    setPipelineLog(null);
+                    setFinalSQLString(generateFullDatabaseSQL(item.data));
                     const sections = Object.keys(item.data || {});
                     if (sections.length > 0) setActiveTab(sections[0]);
                     setCurrentView('results');
