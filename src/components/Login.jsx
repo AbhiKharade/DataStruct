@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Database, Eye, EyeOff } from 'lucide-react';
 import AuthShowcase from './AuthShowcase';
+import { API_BASE_URL } from '../config';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -18,7 +19,7 @@ export default function Login() {
   const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
-    fetch('http://127.0.0.1:8000/auth/warmup').catch(() => {});
+    fetch(`${API_BASE_URL}/auth/warmup`).catch(() => {});
   }, []);
 
   const handleLogin = async (e) => {
@@ -27,7 +28,7 @@ export default function Login() {
     setSuccessMsg('');
     setLoading(true);
     try {
-      const res = await fetch('http://127.0.0.1:8000/auth/login', {
+      const res = await fetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password })
@@ -56,7 +57,7 @@ export default function Login() {
     setSuccessMsg('');
     setLoading(true);
     try {
-      const res = await fetch('http://127.0.0.1:8000/auth/forgot-password/send-otp', {
+      const res = await fetch(`${API_BASE_URL}/auth/forgot-password/send-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email })
@@ -82,7 +83,7 @@ export default function Login() {
     setSuccessMsg('');
     setLoading(true);
     try {
-      const res = await fetch('http://127.0.0.1:8000/auth/forgot-password/reset', {
+      const res = await fetch(`${API_BASE_URL}/auth/forgot-password/reset`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, otp, new_password: newPassword })
@@ -108,7 +109,7 @@ export default function Login() {
     setError('');
     setSuccessMsg('');
     setMode('forgot-email');
-    fetch('http://127.0.0.1:8000/auth/warmup').catch(() => {});
+    fetch(`${API_BASE_URL}/auth/warmup`).catch(() => {});
   };
 
   const switchToLogin = () => {

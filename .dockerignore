@@ -1,0 +1,9 @@
+node_modules
+dist
+.git
+.env
+*.local
+server/__pycache__
+server/.pytest_cache
+server/chroma_memory
+server/telemetry_events.jsonl

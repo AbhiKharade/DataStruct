@@ -11,6 +11,7 @@ import {
   ArrowRight, Cpu, Layers
 } from 'lucide-react';
 import './index.css';
+import { API_BASE_URL } from './config';
 
 function Dashboard() {
   const navigate = useNavigate();
@@ -67,7 +68,7 @@ function Dashboard() {
       setEditProfileData({ name: 'Demo Guest', email: '', avatar: null });
       setExtractionHistory([]);
       setDemoStatusLoading(true);
-      fetch('http://127.0.0.1:8000/demo/status')
+      fetch(`${API_BASE_URL}/demo/status`)
         .then(res => res.json())
         .then(data => {
           setDemoUsed(Boolean(data.demo_used));
@@ -97,7 +98,7 @@ function Dashboard() {
 
       if (currentEmail) {
         // Load history from Postgres API
-        fetch(`http://127.0.0.1:8000/history/user/${currentEmail}`)
+        fetch(`${API_BASE_URL}/history/user/${currentEmail}`)
           .then(res => res.json())
           .then(data => {
             if (Array.isArray(data)) setExtractionHistory(data);
@@ -151,7 +152,7 @@ function Dashboard() {
     
     // Save to Database
     try {
-      await fetch('http://127.0.0.1:8000/history/save', {
+      await fetch(`${API_BASE_URL}/history/save`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: profileData.email, data: data })
@@ -205,7 +206,7 @@ function Dashboard() {
         formData.append('isDemo', 'true');
       }
 
-      const response = await fetch('http://127.0.0.1:8000/process-document', {
+      const response = await fetch(`${API_BASE_URL}/process-document`, {
         method: 'POST',
         body: formData,
       });
@@ -256,7 +257,7 @@ function Dashboard() {
         failure_reason: feedbackReason
       };
 
-      const res = await fetch('http://127.0.0.1:8000/feedback/correct', {
+      const res = await fetch(`${API_BASE_URL}/feedback/correct`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)

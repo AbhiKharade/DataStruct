@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Database, Eye, EyeOff } from 'lucide-react';
 import AuthShowcase from './AuthShowcase';
+import { API_BASE_URL } from '../config';
 
 export default function Signup() {
   const navigate = useNavigate();
@@ -15,7 +16,7 @@ export default function Signup() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    fetch('http://127.0.0.1:8000/auth/warmup').catch(() => {});
+    fetch(`${API_BASE_URL}/auth/warmup`).catch(() => {});
   }, []);
 
   const handleSignupStep1 = async (e) => {
@@ -23,7 +24,7 @@ export default function Signup() {
     setError('');
     setLoading(true);
     try {
-      const res = await fetch('http://127.0.0.1:8000/auth/send-otp', {
+      const res = await fetch(`${API_BASE_URL}/auth/send-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email })
@@ -47,7 +48,7 @@ export default function Signup() {
     setLoading(true);
     try {
       // 1. Verify OTP first
-      const verifyRes = await fetch('http://127.0.0.1:8000/auth/verify-otp', {
+      const verifyRes = await fetch(`${API_BASE_URL}/auth/verify-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, otp })
@@ -56,7 +57,7 @@ export default function Signup() {
 
       if (verifyData.status === 'success') {
         // 2. If OTP is valid, create the user in Postgres
-        const signupRes = await fetch('http://127.0.0.1:8000/auth/signup', {
+        const signupRes = await fetch(`${API_BASE_URL}/auth/signup`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, password, full_name: name })
