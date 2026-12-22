@@ -65,6 +65,9 @@ export default function Signup() {
         const signupData = await signupRes.json();
 
         if (signupRes.ok && signupData.status === 'success') {
+          if (signupData.access_token) {
+            localStorage.setItem('datastruct_token', signupData.access_token);
+          }
           localStorage.setItem('datastruct_profile', JSON.stringify({
             name: name,
             email: email,

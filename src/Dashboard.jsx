@@ -98,8 +98,10 @@ function Dashboard() {
       }
 
       if (currentEmail) {
+        const token = localStorage.getItem('datastruct_token');
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
         // Load history from Postgres API
-        fetch(`${API_BASE_URL}/history/user/${currentEmail}`)
+        fetch(`${API_BASE_URL}/history/user/${encodeURIComponent(currentEmail)}`, { headers })
           .then(res => res.json())
           .then(data => {
             if (Array.isArray(data)) setExtractionHistory(data);
@@ -153,11 +155,18 @@ function Dashboard() {
     
     // Save to Database
     try {
-      await fetch(`${API_BASE_URL}/history/save`, {
+      const token = localStorage.getItem('datastruct_token');
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      const res = await fetch(`${API_BASE_URL}/history/save`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ email: profileData.email, data: data })
       });
+      if (!res.ok) {
+        console.error("Failed to save history to DB:", res.status);
+      }
     } catch (err) {
       console.error("Failed to save history to DB", err);
     }
@@ -362,6 +371,7 @@ function Dashboard() {
           onClick={() => {
             if (!isDemoMode) {
               localStorage.removeItem('datastruct_profile');
+              localStorage.removeItem('datastruct_token');
             }
             navigate('/');
           }}

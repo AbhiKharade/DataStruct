@@ -35,6 +35,9 @@ export default function Login() {
       });
       const data = await res.json();
       if (res.ok && data.status === 'success') {
+        if (data.access_token) {
+          localStorage.setItem('datastruct_token', data.access_token);
+        }
         localStorage.setItem('datastruct_profile', JSON.stringify({
           name: data.user.full_name,
           email: data.user.email,

@@ -13,6 +13,7 @@ import database
 router = APIRouter(prefix="/auth", tags=["auth"])
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 security = HTTPBearer()
+optional_security = HTTPBearer(auto_error=False)
 known_registered_emails = set()
 
 SECRET_KEY = os.environ.get("JWT_SECRET_KEY", "supersecretkey") 
@@ -40,6 +41,23 @@ def create_access_token(data: dict):
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
+
+def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(optional_security),
+    db: Session = Depends(database.get_db)
+):
+    if not credentials:
+        return None
+    token = credentials.credentials
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        email: str = payload.get("sub")
+        if not email:
+            return None
+    except jwt.PyJWTError:
+        return None
+
+    return db.query(models.User).filter(func.lower(models.User.email) == email.strip().lower()).first()
 
 def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security), db: Session = Depends(database.get_db)):
     token = credentials.credentials
@@ -81,7 +99,13 @@ def signup(user: UserCreate, db: Session = Depends(database.get_db)):
     db.commit()
     db.refresh(new_user)
     known_registered_emails.add(email_key)
-    return {"status": "success", "message": "User created successfully"}
+    access_token = create_access_token(data={"sub": new_user.email})
+    return {
+        "status": "success",
+        "message": "User created successfully",
+        "access_token": access_token,
+        "token_type": "bearer"
+    }
 
 @router.post("/login")
 def login(user: UserLogin, db: Session = Depends(database.get_db)):
