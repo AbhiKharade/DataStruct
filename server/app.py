@@ -103,7 +103,8 @@ async def global_exception_handler(request: Request, exc: Exception):
         content={"status": "error", "message": "Temporary server or database error. Please try again."},
     )
 
-@app.get("/health")
+@app.api_route("/", methods=["GET", "HEAD"])
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health_check():
     return {"status": "ok"}
 

@@ -5,12 +5,24 @@ const RETRY_DELAYS_MS = [3000, 4000, 5000, 6000, 7000, 8000, 8000, 8000];
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const isLocalhostUrl = (url) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url);
+
 /**
  * Fetch wrapper that automatically handles Render free-tier cold starts and
  * transient 502/503/504 proxy responses (which often lack CORS headers while
  * the container boots and appear in browsers as "Failed to fetch").
  */
 export async function fetchWithWakeup(url, options = {}, { onWaking, maxWaitMs = 75000 } = {}) {
+  if (
+    typeof window !== 'undefined' &&
+    !['localhost', '127.0.0.1'].includes(window.location.hostname) &&
+    isLocalhostUrl(API_BASE_URL)
+  ) {
+    throw new Error(
+      'Backend URL is not configured for production (still using http://127.0.0.1:8000). Set VITE_API_URL in Vercel Environment Variables to your Render URL and redeploy.'
+    );
+  }
+
   const startedAt = Date.now();
   let attempt = 0;
 
