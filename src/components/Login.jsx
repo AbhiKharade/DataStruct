@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Database, Eye, EyeOff } from 'lucide-react';
 import AuthShowcase from './AuthShowcase';
-import { API_BASE_URL } from '../config';
+import { API_BASE_URL, fetchWithWakeup } from '../config';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -16,6 +16,7 @@ export default function Login() {
   const [showNewPassword, setShowNewPassword] = React.useState(false);
   const [error, setError] = React.useState('');
   const [successMsg, setSuccessMsg] = React.useState('');
+  const [statusMsg, setStatusMsg] = React.useState('');
   const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
@@ -26,13 +27,19 @@ export default function Login() {
     e.preventDefault();
     setError('');
     setSuccessMsg('');
+    setStatusMsg('');
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
-      });
+      const res = await fetchWithWakeup(
+        `${API_BASE_URL}/auth/login`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        },
+        { onWaking: (msg) => setStatusMsg(msg) }
+      );
+      setStatusMsg('');
       const data = await res.json();
       if (res.ok && data.status === 'success') {
         if (data.access_token) {
@@ -48,6 +55,7 @@ export default function Login() {
         setError(data.message || 'Invalid login');
       }
     } catch (err) {
+      setStatusMsg('');
       setError(err.message || 'Network error');
     } finally {
       setLoading(false);
@@ -58,13 +66,19 @@ export default function Login() {
     e.preventDefault();
     setError('');
     setSuccessMsg('');
+    setStatusMsg('');
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/forgot-password/send-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
+      const res = await fetchWithWakeup(
+        `${API_BASE_URL}/auth/forgot-password/send-otp`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email })
+        },
+        { onWaking: (msg) => setStatusMsg(msg) }
+      );
+      setStatusMsg('');
       const data = await res.json();
       if (res.ok && data.status === 'success') {
         setOtp('');
@@ -74,6 +88,7 @@ export default function Login() {
         setError(data.message || 'Failed to send reset code');
       }
     } catch (err) {
+      setStatusMsg('');
       setError(err.message || 'Network error');
     } finally {
       setLoading(false);
@@ -84,13 +99,19 @@ export default function Login() {
     e.preventDefault();
     setError('');
     setSuccessMsg('');
+    setStatusMsg('');
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/forgot-password/reset`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, otp, new_password: newPassword })
-      });
+      const res = await fetchWithWakeup(
+        `${API_BASE_URL}/auth/forgot-password/reset`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, otp, new_password: newPassword })
+        },
+        { onWaking: (msg) => setStatusMsg(msg) }
+      );
+      setStatusMsg('');
       const data = await res.json();
       if (res.ok && data.status === 'success') {
         setPassword('');
@@ -102,6 +123,7 @@ export default function Login() {
         setError(data.message || 'Failed to reset password');
       }
     } catch (err) {
+      setStatusMsg('');
       setError(err.message || 'Network error');
     } finally {
       setLoading(false);
@@ -111,6 +133,7 @@ export default function Login() {
   const switchToForgot = () => {
     setError('');
     setSuccessMsg('');
+    setStatusMsg('');
     setMode('forgot-email');
     fetch(`${API_BASE_URL}/auth/warmup`).catch(() => {});
   };
@@ -118,6 +141,7 @@ export default function Login() {
   const switchToLogin = () => {
     setError('');
     setSuccessMsg('');
+    setStatusMsg('');
     setMode('login');
   };
 
@@ -175,6 +199,7 @@ export default function Login() {
           </div>
 
           {error && <div className="error-msg" style={{ marginBottom: '1rem' }}>{error}</div>}
+          {statusMsg && <div className="success-msg" style={{ marginBottom: '1rem' }}>{statusMsg}</div>}
           {successMsg && <div className="success-msg" style={{ marginBottom: '1rem' }}>{successMsg}</div>}
 
           {mode === 'login' && (

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Database, Eye, EyeOff } from 'lucide-react';
 import AuthShowcase from './AuthShowcase';
-import { API_BASE_URL } from '../config';
+import { API_BASE_URL, fetchWithWakeup } from '../config';
 
 export default function Signup() {
   const navigate = useNavigate();
@@ -13,6 +13,7 @@ export default function Signup() {
   const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
+  const [statusMsg, setStatusMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -22,13 +23,19 @@ export default function Signup() {
   const handleSignupStep1 = async (e) => {
     e.preventDefault();
     setError('');
+    setStatusMsg('');
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/send-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
+      const res = await fetchWithWakeup(
+        `${API_BASE_URL}/auth/send-otp`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email })
+        },
+        { onWaking: (msg) => setStatusMsg(msg) }
+      );
+      setStatusMsg('');
       const data = await res.json();
       if (data.status === 'success') {
         setStep(2);
@@ -36,6 +43,7 @@ export default function Signup() {
         setError(data.message || 'Failed to send OTP');
       }
     } catch (err) {
+      setStatusMsg('');
       setError(err.message || 'Network error');
     } finally {
       setLoading(false);
@@ -45,23 +53,34 @@ export default function Signup() {
   const handleVerifyOTPAndSignup = async (e) => {
     e.preventDefault();
     setError('');
+    setStatusMsg('');
     setLoading(true);
     try {
       // 1. Verify OTP first
-      const verifyRes = await fetch(`${API_BASE_URL}/auth/verify-otp`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, otp })
-      });
+      const verifyRes = await fetchWithWakeup(
+        `${API_BASE_URL}/auth/verify-otp`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, otp })
+        },
+        { onWaking: (msg) => setStatusMsg(msg) }
+      );
+      setStatusMsg('');
       const verifyData = await verifyRes.json();
 
       if (verifyData.status === 'success') {
         // 2. If OTP is valid, create the user in Postgres
-        const signupRes = await fetch(`${API_BASE_URL}/auth/signup`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password, full_name: name })
-        });
+        const signupRes = await fetchWithWakeup(
+          `${API_BASE_URL}/auth/signup`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password, full_name: name })
+          },
+          { onWaking: (msg) => setStatusMsg(msg) }
+        );
+        setStatusMsg('');
         const signupData = await signupRes.json();
 
         if (signupRes.ok && signupData.status === 'success') {
@@ -81,6 +100,7 @@ export default function Signup() {
         setError(verifyData.message || 'Invalid OTP');
       }
     } catch (err) {
+      setStatusMsg('');
       setError(err.message || 'Network error');
     } finally {
       setLoading(false);
@@ -128,6 +148,7 @@ export default function Signup() {
           </div>
 
           {error && <div className="error-msg" style={{ marginBottom: '1rem' }}>{error}</div>}
+          {statusMsg && <div className="success-msg" style={{ marginBottom: '1rem' }}>{statusMsg}</div>}
 
           {step === 1 ? (
             <form className="auth-form" onSubmit={handleSignupStep1}>

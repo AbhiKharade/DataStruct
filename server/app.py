@@ -5,6 +5,7 @@ from itertools import islice
 from typing import Optional
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTasks, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -94,6 +95,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    print(f"Unhandled server error on {request.url.path}: {exc}")
+    return JSONResponse(
+        status_code=500,
+        content={"status": "error", "message": "Temporary server or database error. Please try again."},
+    )
+
 @app.get("/health")
 async def health_check():
     return {"status": "ok"}
@@ -172,9 +181,15 @@ def _consume_otp(email_key: str, otp_value: str, store: dict, missing_msg: str):
 async def _email_exists(email_key: str, db: Session) -> bool:
     if email_key in known_registered_emails:
         return True
-    existing_user = await run_in_threadpool(
-        lambda: db.query(models.User).filter(func.lower(models.User.email) == email_key).first()
-    )
+
+    def _query_email():
+        try:
+            return db.query(models.User).filter(func.lower(models.User.email) == email_key).first()
+        except Exception:
+            db.rollback()
+            return db.query(models.User).filter(func.lower(models.User.email) == email_key).first()
+
+    existing_user = await run_in_threadpool(_query_email)
     if existing_user:
         known_registered_emails.add(email_key)
         return True

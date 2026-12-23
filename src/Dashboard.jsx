@@ -12,7 +12,7 @@ import {
   ArrowRight, Cpu, Layers, Menu, X
 } from 'lucide-react';
 import './index.css';
-import { API_BASE_URL } from './config';
+import { API_BASE_URL, fetchWithWakeup } from './config';
 
 function Dashboard() {
   const navigate = useNavigate();
@@ -70,7 +70,7 @@ function Dashboard() {
       setEditProfileData({ name: 'Demo Guest', email: '', avatar: null });
       setExtractionHistory([]);
       setDemoStatusLoading(true);
-      fetch(`${API_BASE_URL}/demo/status`)
+      fetchWithWakeup(`${API_BASE_URL}/demo/status`)
         .then(res => res.json())
         .then(data => {
           setDemoUsed(Boolean(data.demo_used));
@@ -102,7 +102,7 @@ function Dashboard() {
         const token = localStorage.getItem('datastruct_token');
         const headers = token ? { Authorization: `Bearer ${token}` } : {};
         // Load history from Postgres API
-        fetch(`${API_BASE_URL}/history/user/${encodeURIComponent(currentEmail)}`, { headers })
+        fetchWithWakeup(`${API_BASE_URL}/history/user/${encodeURIComponent(currentEmail)}`, { headers })
           .then(res => res.json())
           .then(data => {
             if (Array.isArray(data)) setExtractionHistory(data);
