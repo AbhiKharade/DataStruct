@@ -9,9 +9,7 @@ import {
   KeyRound,
   Link2,
   ArrowRight,
-  Database,
-  Layers,
-  ShieldCheck
+  Database
 } from 'lucide-react';
 
 export default function AuthShowcase() {
@@ -143,21 +141,6 @@ export default function AuthShowcase() {
               </div>
             </div>
           </div>
-        </div>
-
-        {/* Bottom Feature Pill Strip */}
-        <div className="showcase-pill-strip">
-          <span className="showcase-pill">
-            <Layers size={13} /> Dynamic Memory (ChromaDB)
-          </span>
-          <span className="showcase-pill-sep">•</span>
-          <span className="showcase-pill">
-            <ShieldCheck size={13} /> Human-in-the-Loop
-          </span>
-          <span className="showcase-pill-sep">•</span>
-          <span className="showcase-pill">
-            <Database size={13} /> Full 3NF Normalization
-          </span>
         </div>
       </div>
     </aside>
