@@ -9,7 +9,7 @@ import { generateFullDatabaseSQL } from './utils/sqlGenerator';
 import { 
   LayoutList, Database, ArrowLeft, Network, 
   Home, History, User, Settings, LogOut, FileText,
-  ArrowRight, Cpu, Layers, Menu, X
+  Cpu, Menu, X
 } from 'lucide-react';
 import './index.css';
 import { API_BASE_URL, fetchWithWakeup } from './config';
@@ -217,12 +217,30 @@ function Dashboard() {
         formData.append('isDemo', 'true');
       }
 
-      const response = await fetch(`${API_BASE_URL}/process-document`, {
-        method: 'POST',
-        body: formData,
-      });
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 180000);
+      let response;
+      try {
+        response = await fetch(`${API_BASE_URL}/process-document`, {
+          method: 'POST',
+          body: formData,
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
-      const data = await response.json();
+      const rawText = await response.text();
+      let data;
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(
+          response.ok
+            ? 'Received an unexpected non-JSON response from the server.'
+            : `Server error (${response.status}). Please try again.`
+        );
+      }
 
       if (data.status === 'success') {
         setParsedData(data.document_data);
@@ -407,9 +425,6 @@ function Dashboard() {
     </>
   );
 
-  const totalTablesGenerated = extractionHistory.reduce((acc, item) => acc + (Number(item.tables) || 0), 0)
-    || (parsedData ? Object.keys(parsedData).length : 0);
-
   const renderExtraction = () => (
     <div className="app-container" style={{ margin: 0, padding: 0, gap: '1.25rem' }}>
       {/* Top Status Header */}
@@ -419,43 +434,12 @@ function Dashboard() {
           <span>/</span>
           <strong>Extraction</strong>
         </div>
-        <div className="engine-status-pill">
-          <span className="engine-status-dot" />
-          <span>RapidOCR + Gemini AI Ready</span>
-        </div>
       </div>
 
       <header className="header" style={{ position: 'relative', textAlign: 'left', marginBottom: '0.25rem' }}>
         <h1 style={{ fontSize: '2rem' }}>Dynamic Data Extraction</h1>
         <p>Intelligently parse ANY unstructured text into structured tables</p>
       </header>
-
-      {/* Compact Stats Row */}
-      <div className="workspace-stats-grid">
-        <div className="workspace-stat-card">
-          <div className="stat-icon-box"><FileText size={19} /></div>
-          <div className="stat-meta">
-            <div className="stat-label">Documents Processed</div>
-            <div className="stat-value">{extractionHistory.length || 0}</div>
-          </div>
-        </div>
-
-        <div className="workspace-stat-card">
-          <div className="stat-icon-box"><Database size={19} /></div>
-          <div className="stat-meta">
-            <div className="stat-label">3NF Tables Generated</div>
-            <div className="stat-value">{totalTablesGenerated > 0 ? totalTablesGenerated : '—'}</div>
-          </div>
-        </div>
-
-        <div className="workspace-stat-card">
-          <div className="stat-icon-box"><Layers size={19} /></div>
-          <div className="stat-meta">
-            <div className="stat-label">Memory Engine</div>
-            <div className="stat-value stat-value-accent">ChromaDB Active</div>
-          </div>
-        </div>
-      </div>
 
       {currentView === 'input' ? (
         isDemoMode && demoStatusLoading ? (
@@ -482,24 +466,6 @@ function Dashboard() {
             )}
             <DataInput onProcessFiles={handleProcessFiles} onProcessText={handleProcessText} isProcessing={isProcessing} />
             {parseError && <div className="error-msg">{parseError}</div>}
-
-            {/* Pipeline Preview Strip */}
-            <div className="workspace-pipeline-strip" aria-label="Automated extraction stages">
-              <div className="pipeline-strip-step">
-                <span className="pipeline-strip-badge">1</span>
-                <span>OCR &amp; Ingestion</span>
-              </div>
-              <ArrowRight size={16} className="pipeline-strip-arrow" />
-              <div className="pipeline-strip-step">
-                <span className="pipeline-strip-badge">2</span>
-                <span>3NF Normalization</span>
-              </div>
-              <ArrowRight size={16} className="pipeline-strip-arrow" />
-              <div className="pipeline-strip-step">
-                <span className="pipeline-strip-badge">3</span>
-                <span>Human-in-the-Loop &amp; SQL Export</span>
-              </div>
-            </div>
 
             {/* Recent Extractions */}
             {extractionHistory.length > 0 && (

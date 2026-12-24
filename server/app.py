@@ -22,6 +22,8 @@ import fitz  # PyMuPDF
 import json
 import random
 import time
+import base64
+import io
 import smtplib
 import threading
 import urllib.request
@@ -418,7 +420,7 @@ def _get_ocr():
         print(f"Warning: Failed to initialize PaddleOCR: {e}")
     return ocr
 
-def _load_and_resize_image(file_path, max_side=1280):
+def _load_and_resize_image(file_path, max_side=960):
     import cv2
     img = cv2.imread(file_path)
     if img is None:
@@ -434,8 +436,73 @@ def _load_and_resize_image(file_path, max_side=1280):
         img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
     return img
 
-def extract_from_image(file_path):
+def _extract_with_vision_ocr(file_path: str, custom_api_key: Optional[str] = None) -> str:
+    key = (custom_api_key or api_key or "").strip()
+    if not key:
+        raise RuntimeError("No API key available for cloud Vision OCR.")
+
+    from PIL import Image
+    with Image.open(file_path) as pil_img:
+        rgb = pil_img.convert("RGB")
+        rgb.thumbnail((1152, 1152))
+        buf = io.BytesIO()
+        rgb.save(buf, format="JPEG", quality=82, optimize=True)
+        img_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    prompt_text = (
+        "Extract and transcribe ALL visible text, tables, labels, numbers, and key-value fields "
+        "from this image verbatim and clearly line by line. Preserve row/column structure using "
+        "' | ' separators for tables. Output plain text only, with no commentary."
+    )
+    models_to_try = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-2.5-flash"]
+    last_err = None
+    for model_name in models_to_try:
+        try:
+            status_code, resp_text = _post_json_https(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={key}",
+                {
+                    "contents": [
+                        {
+                            "parts": [
+                                {"text": prompt_text},
+                                {"inlineData": {"mimeType": "image/jpeg", "data": img_b64}},
+                            ]
+                        }
+                    ],
+                    "generationConfig": {"temperature": 0.0},
+                },
+                headers={},
+                timeout=18,
+            )
+            data = json.loads(resp_text)
+            text = (
+                data.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])[0]
+                .get("text", "")
+            )
+            if text and text.strip():
+                return text.strip()
+        except Exception as exc:
+            last_err = exc
+    raise RuntimeError(f"Vision OCR failed: {last_err}")
+
+def extract_from_image(file_path, custom_api_key: Optional[str] = None):
     t0 = time.time()
+    preferred_engine = os.environ.get("OCR_ENGINE", "auto").strip().lower()
+
+    # On cloud servers (e.g. Render 0.1 vCPU) or auto mode, use lightweight HTTPS Vision OCR first
+    # so image extraction completes in ~2-5s without CPU/RAM bottlenecks, falling back to RapidOCR.
+    if preferred_engine in ("auto", "vision") and (custom_api_key or api_key):
+        try:
+            print(f"Running fast Vision OCR on {os.path.basename(file_path)}...")
+            text = _extract_with_vision_ocr(file_path, custom_api_key=custom_api_key)
+            lines = [ln for ln in text.splitlines() if ln.strip()]
+            print(f"Vision OCR finished in {time.time() - t0:.2f}s ({len(lines)} lines extracted).")
+            return [{"page_number": 1, "text": text}]
+        except Exception as e:
+            print(f"Vision OCR unavailable, falling back to local OCR: {e}")
+
     ocr_entry = _get_ocr()
     if not ocr_entry:
         raise Exception("OCR engine not initialized.")
@@ -487,7 +554,7 @@ def extract_from_image(file_path):
     print(f"{engine_name} finished in {time.time() - t0:.2f}s ({len(extracted_text)} lines extracted).")
     return [{"page_number": 1, "text": "\n".join(extracted_text)}]
 
-def extract_from_pdf(file_path):
+def extract_from_pdf(file_path, custom_api_key: Optional[str] = None):
     doc = fitz.open(file_path)
     pages = []
     for i, page in enumerate(doc):
@@ -502,7 +569,7 @@ def extract_from_pdf(file_path):
                 tmp_png = tmp.name
             try:
                 pix.save(tmp_png)
-                ocr_pages = extract_from_image(tmp_png)
+                ocr_pages = extract_from_image(tmp_png, custom_api_key=custom_api_key)
                 page_text = "\n".join(p["text"] for p in ocr_pages if p.get("text"))
                 if page_text.strip():
                     pages.append({"page_number": i + 1, "text": page_text.strip()})
@@ -630,9 +697,9 @@ async def process_document(
             pages = []
             
             if ext in ['.png', '.jpg', '.jpeg', '.bmp', '.jfif']:
-                pages = await run_in_threadpool(extract_from_image, temp_file_path)
+                pages = await run_in_threadpool(extract_from_image, temp_file_path, customApiKey)
             elif ext == '.pdf':
-                pages = await run_in_threadpool(extract_from_pdf, temp_file_path)
+                pages = await run_in_threadpool(extract_from_pdf, temp_file_path, customApiKey)
             elif ext in ['.doc', '.docx']:
                 pages = await run_in_threadpool(extract_from_docx, temp_file_path)
             elif ext in ['.xls', '.xlsx']:
@@ -682,7 +749,8 @@ async def process_document(
             node_cmd,
             env=env,
             capture_output=True,
-            text=True
+            text=True,
+            timeout=180
         )
         print(f"Node AI pipeline took {time.time() - t_node:.2f}s (rc={result.returncode})")
         
