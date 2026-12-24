@@ -24,6 +24,8 @@ import random
 import time
 import smtplib
 import threading
+import urllib.request
+import urllib.error
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate, make_msgid
 import subprocess
@@ -32,6 +34,7 @@ import subprocess
 otp_store = {}
 reset_otp_store = {}
 demo_used_ips = set()
+email_delivery_status = {"provider": "unconfigured", "last_error": None, "last_sent_at": None}
 
 class SendOTPRequest(BaseModel):
     email: str
@@ -108,36 +111,129 @@ async def global_exception_handler(request: Request, exc: Exception):
 async def health_check():
     return {"status": "ok"}
 
+def _get_email_config():
+    brevo_key = (os.environ.get("BREVO_API_KEY") or "").strip()
+    resend_key = (os.environ.get("RESEND_API_KEY") or "").strip()
+    webhook_url = (os.environ.get("EMAIL_WEBHOOK_URL") or "").strip()
+    sender_email = (os.environ.get("SMTP_EMAIL") or os.environ.get("EMAIL_FROM") or "").strip()
+    sender_password = (os.environ.get("SMTP_PASSWORD") or "").strip()
+    smtp_host = (os.environ.get("SMTP_HOST") or "smtp.gmail.com").strip()
+    default_port = 465 if smtp_host == "smtp.gmail.com" else 587
+    smtp_port = int(os.environ.get("SMTP_PORT", default_port))
+
+    if brevo_key and sender_email:
+        provider = "brevo_http"
+    elif webhook_url:
+        provider = "webhook_http"
+    elif resend_key:
+        provider = "resend_http"
+    elif sender_email and sender_password:
+        provider = "smtp"
+    else:
+        provider = "mock"
+
+    return {
+        "provider": provider,
+        "brevo_key": brevo_key,
+        "resend_key": resend_key,
+        "webhook_url": webhook_url,
+        "sender_email": sender_email,
+        "sender_password": sender_password,
+        "smtp_host": smtp_host,
+        "smtp_port": smtp_port,
+    }
+
+@app.get("/auth/email-status")
+async def get_email_status():
+    cfg = _get_email_config()
+    return {
+        "provider": cfg["provider"],
+        "configured": cfg["provider"] != "mock",
+        "on_render": bool(os.environ.get("RENDER")),
+        "last_error": email_delivery_status["last_error"],
+        "last_sent_at": email_delivery_status["last_sent_at"],
+    }
+
+def _post_json_https(url: str, payload: dict, headers: dict, timeout: int = 12):
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json", **headers},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.status, resp.read().decode("utf-8", errors="ignore")
+
 def _send_otp_email(
     recipient_email: str,
     otp: str,
-    sender_email: str,
-    sender_password: str,
-    smtp_host: str,
-    smtp_port: int,
+    cfg: dict,
     subject: str = 'DataStruct Verification Code',
     body_prefix: str = 'Your DataStruct Verification Code is'
 ):
+    provider = cfg["provider"]
+    body_text = f"{body_prefix}: {otp}\n\nThis code will expire in 10 minutes."
     try:
-        msg = MIMEText(f"{body_prefix}: {otp}\n\nThis code will expire in 10 minutes.")
-        msg['Subject'] = subject
-        msg['From'] = formataddr(("DataStruct", sender_email))
-        msg['To'] = recipient_email
-        msg['Date'] = formatdate(localtime=True)
-        msg['Message-ID'] = make_msgid()
-
-        if smtp_port == 465:
-            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=15) as server:
-                server.login(sender_email, sender_password)
-                server.send_message(msg)
+        if provider == "brevo_http":
+            status_code, resp_text = _post_json_https(
+                "https://api.brevo.com/v3/smtp/email",
+                {
+                    "sender": {"name": "DataStruct", "email": cfg["sender_email"]},
+                    "to": [{"email": recipient_email}],
+                    "subject": subject,
+                    "textContent": body_text,
+                },
+                headers={"api-key": cfg["brevo_key"]},
+            )
+            print(f"Brevo OTP email sent to {recipient_email} (status {status_code})")
+        elif provider == "webhook_http":
+            status_code, resp_text = _post_json_https(
+                cfg["webhook_url"],
+                {"to": recipient_email, "subject": subject, "body": body_text, "otp": otp},
+                headers={},
+            )
+            print(f"Webhook OTP email sent to {recipient_email} (status {status_code})")
+        elif provider == "resend_http":
+            from_addr = cfg["sender_email"] or "DataStruct <onboarding@resend.dev>"
+            status_code, resp_text = _post_json_https(
+                "https://api.resend.com/emails",
+                {"from": from_addr, "to": [recipient_email], "subject": subject, "text": body_text},
+                headers={"Authorization": f"Bearer {cfg['resend_key']}"},
+            )
+            print(f"Resend OTP email sent to {recipient_email} (status {status_code})")
         else:
-            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
-                server.starttls()
-                server.login(sender_email, sender_password)
-                server.send_message(msg)
-        print(f"Successfully sent OTP email to {recipient_email}")
+            msg = MIMEText(body_text)
+            msg['Subject'] = subject
+            msg['From'] = formataddr(("DataStruct", cfg["sender_email"]))
+            msg['To'] = recipient_email
+            msg['Date'] = formatdate(localtime=True)
+            msg['Message-ID'] = make_msgid()
+
+            if cfg["smtp_port"] == 465:
+                with smtplib.SMTP_SSL(cfg["smtp_host"], cfg["smtp_port"], timeout=15) as server:
+                    server.login(cfg["sender_email"], cfg["sender_password"])
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(cfg["smtp_host"], cfg["smtp_port"], timeout=15) as server:
+                    server.starttls()
+                    server.login(cfg["sender_email"], cfg["sender_password"])
+                    server.send_message(msg)
+            print(f"Successfully sent OTP email to {recipient_email}")
+
+        email_delivery_status["provider"] = provider
+        email_delivery_status["last_error"] = None
+        email_delivery_status["last_sent_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        err_msg = f"{provider} HTTP {e.code}: {err_body[:300]}"
+        email_delivery_status["provider"] = provider
+        email_delivery_status["last_error"] = err_msg
+        print(f"Error sending email to {recipient_email}: {err_msg}")
     except Exception as e:
-        print(f"Error sending email to {recipient_email}: {e}")
+        err_msg = f"{provider} failed: {e}"
+        email_delivery_status["provider"] = provider
+        email_delivery_status["last_error"] = err_msg
+        print(f"Error sending email to {recipient_email}: {err_msg}")
 
 def _dispatch_otp(
     email_key: str,
@@ -146,19 +242,19 @@ def _dispatch_otp(
     subject: str = 'DataStruct Verification Code',
     body_prefix: str = 'Your DataStruct Verification Code is'
 ):
+    cfg = _get_email_config()
+    if cfg["provider"] == "mock" and os.environ.get("RENDER"):
+        email_delivery_status["provider"] = "mock"
+        email_delivery_status["last_error"] = "No email credentials configured on Render."
+        return False, "Email service is not configured on the server. Add BREVO_API_KEY + SMTP_EMAIL (or EMAIL_WEBHOOK_URL) in Render Environment."
+
     otp = f"{random.randint(0, 999999):06d}"
     store[email_key] = {"otp": otp, "expires": time.time() + 600}
 
-    sender_email = os.environ.get("SMTP_EMAIL")
-    sender_password = os.environ.get("SMTP_PASSWORD")
-    smtp_host = os.environ.get("SMTP_HOST", "smtp.gmail.com")
-    default_port = 465 if smtp_host == "smtp.gmail.com" else 587
-    smtp_port = int(os.environ.get("SMTP_PORT", default_port))
-
-    if sender_email and sender_password:
+    if cfg["provider"] != "mock":
         threading.Thread(
             target=_send_otp_email,
-            args=(email_key, otp, sender_email, sender_password, smtp_host, smtp_port, subject, body_prefix),
+            args=(email_key, otp, cfg, subject, body_prefix),
             daemon=True,
         ).start()
     else:
@@ -166,6 +262,7 @@ def _dispatch_otp(
         print(f"MOCK EMAIL ({subject}) SENT TO: {email_key}")
         print(f"OTP CODE: {otp}")
         print(f"=========================================\n")
+    return True, None
 
 def _consume_otp(email_key: str, otp_value: str, store: dict, missing_msg: str):
     record = store.get(email_key)
@@ -203,7 +300,9 @@ async def send_otp(req: SendOTPRequest, bg_tasks: BackgroundTasks, db: Session =
     if await _email_exists(email_key, db):
         return {"status": "error", "message": "Email already registered. Please log in instead."}
 
-    _dispatch_otp(email_key, otp_store, bg_tasks)
+    ok, err = _dispatch_otp(email_key, otp_store, bg_tasks)
+    if not ok:
+        return {"status": "error", "message": err}
     return {"status": "success", "message": "OTP sent successfully."}
 
 @app.post("/auth/verify-otp")
@@ -221,13 +320,15 @@ async def forgot_password_send_otp(req: SendOTPRequest, bg_tasks: BackgroundTask
     if not await _email_exists(email_key, db):
         return {"status": "error", "message": "No account found with this email."}
 
-    _dispatch_otp(
+    ok, err = _dispatch_otp(
         email_key,
         reset_otp_store,
         bg_tasks,
         subject='DataStruct Password Reset Code',
         body_prefix='Your DataStruct Password Reset Code is'
     )
+    if not ok:
+        return {"status": "error", "message": err}
     return {"status": "success", "message": "Password reset OTP sent to your email."}
 
 @app.post("/auth/forgot-password/reset")
