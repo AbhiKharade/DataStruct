@@ -30,6 +30,7 @@ function Dashboard() {
   const [pipelineLog, setPipelineLog] = useState(null);
   const [finalSQLString, setFinalSQLString] = useState('');
   const [activeTab, setActiveTab] = useState('');
+  const [currentSourceName, setCurrentSourceName] = useState('');
   const [parseError, setParseError] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
@@ -142,13 +143,24 @@ function Dashboard() {
 
   const fullMermaidString = parsedData ? generateMermaidER(parsedData) : '';
 
-  const saveToHistory = async (data) => {
+  const formatSourceName = (files) => {
+    if (!files || !files.length) return 'Pasted Text';
+    const names = Array.from(files).map(f =>
+      f.name === 'manual_input.txt' ? 'Pasted Text' : (f.webkitRelativePath || f.name)
+    );
+    if (names.length === 1) return names[0];
+    if (names.length <= 2) return names.join(', ');
+    return `${names.slice(0, 2).join(', ')} (+${names.length - 2} more)`;
+  };
+
+  const saveToHistory = async (data, sourceName = '') => {
     if (isDemoMode) return;
     // Optimistic UI update
     const newEntry = {
       id: Date.now(),
       date: new Date().toLocaleString(),
       tables: Object.keys(data).length,
+      source_name: sourceName || null,
       data: data
     };
     const updatedHistory = [newEntry, ...extractionHistory].slice(0, 50);
@@ -163,7 +175,11 @@ function Dashboard() {
       const res = await fetch(`${API_BASE_URL}/history/save`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ email: profileData.email, data: data })
+        body: JSON.stringify({
+          email: profileData.email,
+          source_name: sourceName || null,
+          data: data
+        })
       });
       if (!res.ok) {
         console.error("Failed to save history to DB:", res.status);
@@ -243,6 +259,8 @@ function Dashboard() {
       }
 
       if (data.status === 'success') {
+        const sourceLabel = formatSourceName(files);
+        setCurrentSourceName(sourceLabel);
         setParsedData(data.document_data);
         setOriginalInput(data.original_input || '');
         setPipelineLog(data.log);
@@ -251,7 +269,7 @@ function Dashboard() {
         if (isDemoMode) {
           setDemoUsed(true);
         } else {
-          saveToHistory(data.document_data);
+          saveToHistory(data.document_data, sourceLabel);
         }
 
         const sections = Object.keys(data.document_data || {});
@@ -488,10 +506,10 @@ function Dashboard() {
                         <Cpu size={18} color="#A78BFA" />
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 600, fontSize: '0.92rem', color: 'var(--text-primary)' }}>
-                            Extraction Job #{item.id.toString().slice(-4)}
+                            {item.source_name || `Extraction Job #${item.id.toString().slice(-4)}`}
                           </div>
                           <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                            {item.date} • {item.tables} Tables
+                            {item.date} • {item.tables} Tables{Object.keys(item.data || {}).length ? ` (${Object.keys(item.data).slice(0, 3).join(', ')})` : ''}
                           </div>
                         </div>
                       </div>
@@ -512,13 +530,14 @@ function Dashboard() {
         )
       ) : (
         <div className="results-view">
-          <div className="results-actions-bar" style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
+          <div className="results-actions-bar" style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <button 
               className="btn-secondary" 
               onClick={() => {
                 setCurrentView('input');
                 setResultsMode('tables');
                 setParsedData(null);
+                setCurrentSourceName('');
               }}
               style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
             >
@@ -537,6 +556,11 @@ function Dashboard() {
             >
               Edit & Submit Correction
             </button>
+            {currentSourceName && (
+              <span className="mini-pill purple" style={{ marginLeft: 'auto', padding: '0.4rem 0.75rem', fontSize: '0.82rem' }}>
+                <FileText size={14} /> Document: {currentSourceName}
+              </span>
+            )}
           </div>
 
           {parsedData && Object.keys(parsedData).length > 0 ? (
@@ -720,13 +744,17 @@ function Dashboard() {
                     <FileText size={24} color="var(--accent-color)" />
                   </div>
                   <div>
-                    <div className="history-title">Extraction Job #{item.id.toString().slice(-4)}</div>
-                    <div className="history-meta">{item.date} • {item.tables} Tables Parsed</div>
+                    <div className="history-title">{item.source_name || `Extraction Job #${item.id.toString().slice(-4)}`}</div>
+                    <div className="history-meta">
+                      {item.date} • {item.tables} Tables Parsed
+                      {Object.keys(item.data || {}).length > 0 ? ` • ${Object.keys(item.data).slice(0, 4).join(', ')}${Object.keys(item.data).length > 4 ? '…' : ''}` : ''}
+                    </div>
                   </div>
                 </div>
                 <button 
                   className="btn-secondary" 
                   onClick={() => {
+                    setCurrentSourceName(item.source_name || `Extraction Job #${item.id.toString().slice(-4)}`);
                     setParsedData(item.data);
                     setPipelineLog(null);
                     setFinalSQLString(generateFullDatabaseSQL(item.data));

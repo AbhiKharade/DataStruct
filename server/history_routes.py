@@ -12,6 +12,7 @@ router = APIRouter(prefix="/history", tags=["history"])
 class HistoryCreate(BaseModel):
     data: Dict[str, Any]
     email: Optional[str] = None
+    source_name: Optional[str] = None
 
 def _resolve_user(current_user: Optional[models.User], email: Optional[str], db: Session) -> models.User:
     if current_user is not None:
@@ -31,6 +32,7 @@ def _serialize_history(extractions):
             "id": ext.id,
             "date": ext.created_at.strftime("%d/%m/%Y, %I:%M:%S %p").lower(),
             "tables": tables_count,
+            "source_name": ext.source_name,
             "data": parsed_data
         })
     return result
@@ -44,6 +46,7 @@ def save_history(
     user = _resolve_user(current_user, history.email, db)
     new_history = models.ExtractionHistory(
         user_id=user.id,
+        source_name=(history.source_name or "").strip() or None,
         data_json=history.data
     )
     db.add(new_history)

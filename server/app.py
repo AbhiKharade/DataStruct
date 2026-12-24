@@ -7,7 +7,7 @@ from fastapi import FastAPI, File, UploadFile, Form, HTTPException, BackgroundTa
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Dict, Any
@@ -77,6 +77,11 @@ memory = DynamicCorrectionMemory(api_key=api_key) if api_key else None
 for _attempt in range(3):
     try:
         models.Base.metadata.create_all(bind=database.engine)
+        try:
+            with database.engine.begin() as _conn:
+                _conn.execute(text("ALTER TABLE extraction_history ADD COLUMN IF NOT EXISTS source_name VARCHAR"))
+        except Exception as _mig_err:
+            print(f"Note: source_name column migration check: {_mig_err}")
         with database.SessionLocal() as _db:
             known_registered_emails.update(
                 row[0].strip().lower() for row in _db.query(models.User.email).all() if row[0]

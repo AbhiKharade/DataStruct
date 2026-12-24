@@ -20,6 +20,7 @@ class ExtractionHistory(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"))
+    source_name = Column(String, nullable=True)
     data_json = Column(JSON, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
